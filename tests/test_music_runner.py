@@ -111,3 +111,34 @@ async def test_runner_works_without_ma_for_non_music_commands():
     # Empty response = silent success ack (satellite chime); the call is the proof.
     assert isinstance(result, str)
     ha.call_service.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_media_control_without_a_player_reaches_the_planner():
+    """A media decision names no device, so it needs the satellite's player.
+    With none, the gate decision must become a planner fallthrough — executing
+    volume_up against an empty entity_id just fails at Home Assistant."""
+    from unittest.mock import patch
+    from pipeline import runner as _runner
+    from pipeline.agents.jev_gate import GateResult
+
+    ha = MagicMock()
+    ha.get_entities = AsyncMock(return_value=[
+        {"entity_id": "light.kitchen", "name": "Kitchen Light", "state": "on"}])
+    ha.get_areas = AsyncMock(return_value=[])
+    ollama = MagicMock()
+    ollama.chat = AsyncMock(return_value='{"corrected":"louder","intent":"action",'
+                                         '"steps":[],"ok_response":"","already_response":"",'
+                                         '"fail_response":""}')
+
+    gate = AsyncMock(return_value=GateResult(
+        decision="EXECUTE", domain="media_player", service="volume_up",
+        entity_id="", needs_ma_player=True))
+
+    with patch.object(_runner, "jev_gate", gate), \
+         patch.object(_runner, "execute", AsyncMock()) as mock_exec:
+        resp = await _runner.run_pipeline("louder", ha, ollama, jev=MagicMock(), ma=None)
+
+    mock_exec.assert_not_awaited()          # never executed against an empty entity
+    ollama.chat.assert_awaited()            # the planner got the transcript instead
+    assert resp == "Sorry, I didn't understand that command."

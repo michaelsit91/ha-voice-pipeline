@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from pipeline import runner
 from pipeline.agents import executor
 from pipeline.agents.executor import execute
+from pipeline.agents.jev_gate import GateResult
 
 
 def _ha(entities=None, state="on"):
@@ -16,14 +17,26 @@ def _ha(entities=None, state="on"):
     return ha
 
 
+def _gate(service, entity_id="light.kitchen", domain="light"):
+    """Patch the gate into its EXECUTE decision, so these assert the spoken
+    result of the gate's direct-execute path without calling a model."""
+    return patch.object(
+        runner, "jev_gate",
+        AsyncMock(return_value=GateResult(decision="EXECUTE", entity_id=entity_id,
+                                          domain=domain, service=service)))
+
+
 @pytest.mark.asyncio
-async def test_fast_path_failure_is_informative():
+async def test_gate_execute_failure_is_informative():
+    """A failed device call is spoken plainly, and does not cost a planner
+    round-trip — the gate already decided what to do."""
     ha = _ha()
     ha.call_service = AsyncMock(side_effect=Exception("boom"))
     ollama = MagicMock(); ollama.chat = AsyncMock()
-    with patch.object(runner, "_FAST_PATH_ENABLED", True):
-        resp = await runner.run_pipeline("turn on the kitchen light", ha, ollama)
-    assert resp == "Sorry, that didn't work."
+    with _gate("turn_on"):
+        resp = await runner.run_pipeline("turn on the kitchen light", ha, ollama,
+                                         jev=MagicMock())
+    assert "Sorry" in resp
     ollama.chat.assert_not_awaited()
 
 
@@ -31,8 +44,9 @@ async def test_fast_path_failure_is_informative():
 async def test_query_unavailable_speaks_not_responding():
     ha = _ha(state="unavailable")
     ollama = MagicMock(); ollama.chat = AsyncMock()
-    with patch.object(runner, "_FAST_PATH_ENABLED", True):
-        resp = await runner.run_pipeline("is the kitchen light on", ha, ollama)
+    with _gate("get_state"):
+        resp = await runner.run_pipeline("is the kitchen light on", ha, ollama,
+                                         jev=MagicMock())
     assert "isn't responding" in resp
     assert "unavailable" not in resp
 

@@ -1,67 +1,19 @@
-"""Spotify voice playback: fast-path parsing, fuzzy re-rank, resolution chain."""
+"""Spotify voice playback: fuzzy re-rank and the resolution chain."""
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from pipeline.agents.fast_intent import _match_play
 from pipeline.spotify_search import rank_results
 from pipeline.agents.executor import _resolve_media, _run_music_step
 from pipeline.music_assistant_client import MusicAssistantClient
-
-
-# ── fast-path play parsing ──────────────────────────────────────────────────
-
-class TestMatchPlay:
-    def test_track(self):
-        m = _match_play("play blinding lights")
-        assert m == {"kind": "music", "query": "blinding lights", "artist": None,
-                     "media_type": "track", "needs_player": True}
-
-    def test_track_by_artist(self):
-        m = _match_play("play blinding lights by the weeknd")
-        assert m["query"] == "blinding lights"
-        assert m["artist"] == "the weeknd"
-
-    def test_album(self):
-        m = _match_play("play the album random access memories")
-        assert m["media_type"] == "album"
-        assert m["query"] == "random access memories"
-
-    def test_playlist(self):
-        m = _match_play("play playlist workout mix")
-        assert m["media_type"] == "playlist"
-        assert m["query"] == "workout mix"
-
-    def test_artist_style(self):
-        m = _match_play("play some abba")
-        assert m["media_type"] == "artist"
-        assert m["query"] == "abba"
-
-    def test_songs_by(self):
-        m = _match_play("play songs by queen")
-        assert m["media_type"] == "artist"
-        assert m["query"] == "queen"
-
-    def test_vague_goes_to_llm(self):
-        assert _match_play("play some music") is None
-        assert _match_play("play something relaxing") is None
-        assert _match_play("play anything") is None
-
-    def test_non_play_ignored(self):
-        assert _match_play("turn on the lights") is None
-
-    def test_put_on(self):
-        assert _match_play("put on hotel california")["query"] == "hotel california"
-
-    def test_trailing_punctuation_stripped(self):
-        assert _match_play("play yesterday.")["query"] == "yesterday"
 
 
 # ── fuzzy re-ranking ────────────────────────────────────────────────────────
 
 def _ma_track(name, artist, id_="id1"):
     return {"name": name, "artist": artist, "uri": f"spotify://track/{id_}"}
+
 
 class TestRankResults:
     def test_best_acoustic_match_wins(self):

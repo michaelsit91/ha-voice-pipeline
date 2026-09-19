@@ -86,11 +86,8 @@ A successful fast-path action returns an **empty response body**. The satellite 
 own success chime (firmware `on_end`), so speaking "OK" on top of it is slower and
 redundant. The empty string is the ack.
 
-`pipeline/agents/fast_intent.py` encodes this as a single constant:
-
-```python
-_ACK = ""   # fast-path successes are acknowledged by the satellite chime, not by TTS
-```
+The gate's EXECUTE path returns `"Done."` for a simple action; the satellite chime
+carries the acknowledgement.
 
 Speech is produced only when the words carry information the chime cannot:
 
@@ -138,11 +135,12 @@ equivalents (`等一下`, `算了`, `取消`, …). A match short-circuits immed
 `"stop the song"` and `"stop the track"` are *not* treated as hesitation — those fall
 through to the media-stop fast path.
 
-### The deterministic fast path
+### The OpenJev gate
 
-Enabled by default (`FAST_PATH_ENABLED=true`). Before the LLM is consulted,
-`pipeline/agents/fast_intent.py` tries to map the transcript straight onto a Home
-Assistant call:
+`pipeline/agents/jev_gate.py` reads typed option logits from the same model the
+planner uses (one forward pass per decision, `max_tokens: 1`) and routes the
+transcript to IGNORE, EXECUTE or PLANNER. It replaced a regex + fuzzy-match fast
+path. It handles straight onto a Home Assistant call:
 
 - on / off / toggle for `light`, `switch`, `fan`, `input_boolean`
 - whole-room commands (`"kitchen lights off"`) resolved to an `area_id`

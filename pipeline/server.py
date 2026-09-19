@@ -8,6 +8,7 @@ from pipeline.ollama_client import OllamaClient
 from pipeline.music_assistant_client import MusicAssistantClient
 from pipeline.runner import run_pipeline
 from pipeline.spotify_search import SpotifySearch
+from pipeline.agents.jev_gate import JevClient
 
 # ── Logging with local timezone ──────────────────────────────────────────────
 _TZ = timezone(timedelta(hours=int(os.getenv("TZ_OFFSET_HOURS", "0"))))
@@ -58,6 +59,13 @@ _ma = MusicAssistantClient(
 # the pipeline never refreshes Spotify tokens itself — that revokes the chain).
 _spotify_search = SpotifySearch(_ma)
 
+# OpenJev gate: logprob calls via VRAM manager proxy (OpenAI /v1/ format)
+_JEV_LLM_URL = os.getenv("JEV_LLM_URL",
+    f"{_VRAM_MANAGER_URL}{_VRAM_PROXY_PATH}" if _VRAM_MANAGER_URL else os.environ.get("OLLAMA_URL", ""))
+_JEV_MODEL   = os.getenv("JEV_MODEL", "qwen3.5-4b")
+_JEV_TOKEN   = os.getenv("VRAM_MANAGER_TOKEN", "")
+_jev = JevClient(_JEV_LLM_URL, _JEV_MODEL, _JEV_TOKEN)
+
 _MAX_TRANSCRIPT_CHARS = 500
 
 
@@ -91,6 +99,7 @@ async def _lifespan(app: FastAPI):
     await _ha.close()
     await _ollama.close()
     await _ma.close()
+    await _jev.close()
 
 
 app = FastAPI(lifespan=_lifespan)
@@ -209,7 +218,7 @@ async def chat_completions(request: Request):
     satellite = request.query_params.get("satellite")
     try:
         text = await run_pipeline(
-            transcript, _ha, _ollama,
+            transcript, _ha, _ollama, _jev,
             ma=_ma, satellite=satellite,
             spotify_search=_spotify_search,
         )

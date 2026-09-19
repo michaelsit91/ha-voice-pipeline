@@ -34,8 +34,12 @@ services:
           memory: 512M
     networks:
       - llm-voice
+      - llm-stack
 
 networks:
   llm-voice:
     external: true
     name: llm-voice_default
+  llm-stack:
+    external: true
+    name: llm-stack_default
