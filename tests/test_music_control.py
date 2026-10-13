@@ -1,3 +1,4 @@
+from tests._plan_helpers import plan_view
 """Tests for music stop/pause/volume voice commands."""
 import pytest
 import re
@@ -79,7 +80,7 @@ _MEDIA_PAUSE_PLAN = {
 async def test_planner_stop_music_emits_media_stop():
     from pipeline.agents.planner import plan
     ollama = _make_ollama_returning(_MEDIA_STOP_PLAN)
-    result = await plan("stop the music", [_MUSIC_ENTITY], [], ollama)
+    result = plan_view(await plan("stop the music", [_MUSIC_ENTITY], [], ollama))
     steps = result["steps"]
     assert len(steps) == 1
     assert steps[0]["domain"] == "media_player"
@@ -91,7 +92,7 @@ async def test_planner_stop_music_emits_media_stop():
 async def test_planner_pause_emits_media_pause():
     from pipeline.agents.planner import plan
     ollama = _make_ollama_returning(_MEDIA_PAUSE_PLAN)
-    result = await plan("pause", [_MUSIC_ENTITY], [], ollama)
+    result = plan_view(await plan("pause", [_MUSIC_ENTITY], [], ollama))
     steps = result["steps"]
     assert len(steps) == 1
     assert steps[0]["domain"] == "media_player"
@@ -147,7 +148,7 @@ async def test_runner_injects_ma_player_into_media_stop():
         mock_exec.return_value = "Music stopped."
         await run_pipeline("stop the music", ha, ollama, ma=ma, satellite="respeaker_lite")
 
-    called_steps = mock_exec.call_args.kwargs["steps"]
+    called_steps = plan_view(mock_exec.call_args.args[0])["steps"]
     assert called_steps[0]["entity_id"] == "media_player.respeaker_lite_media_player_2"
 
 
@@ -161,7 +162,7 @@ async def test_runner_injects_ma_player_into_media_pause():
         mock_exec.return_value = "Paused."
         await run_pipeline("pause", ha, ollama, ma=ma, satellite="respeaker_lite")
 
-    called_steps = mock_exec.call_args.kwargs["steps"]
+    called_steps = plan_view(mock_exec.call_args.args[0])["steps"]
     assert called_steps[0]["entity_id"] == "media_player.respeaker_lite_media_player_2"
 
 
@@ -185,7 +186,7 @@ async def test_runner_does_not_inject_unrelated_media_player_steps():
         mock_exec.return_value = "TV on."
         await run_pipeline("turn on the TV", ha, ollama, ma=ma, satellite="respeaker_lite")
 
-    called_steps = mock_exec.call_args.kwargs["steps"]
+    called_steps = plan_view(mock_exec.call_args.args[0])["steps"]
     assert called_steps[0]["entity_id"] == "media_player.tv"
 
 
@@ -230,7 +231,7 @@ _VOLUME_SET_PLAN = {
 async def test_planner_volume_up_emits_correct_step():
     from pipeline.agents.planner import plan
     ollama = _make_ollama_returning(_VOLUME_UP_PLAN)
-    result = await plan("louder", [_MUSIC_ENTITY], [], ollama)
+    result = plan_view(await plan("louder", [_MUSIC_ENTITY], [], ollama))
     step = result["steps"][0]
     assert step["domain"] == "media_player"
     assert step["service"] == "volume_up"
@@ -241,7 +242,7 @@ async def test_planner_volume_up_emits_correct_step():
 async def test_planner_volume_down_emits_correct_step():
     from pipeline.agents.planner import plan
     ollama = _make_ollama_returning(_VOLUME_DOWN_PLAN)
-    result = await plan("volume down", [_MUSIC_ENTITY], [], ollama)
+    result = plan_view(await plan("volume down", [_MUSIC_ENTITY], [], ollama))
     step = result["steps"][0]
     assert step["domain"] == "media_player"
     assert step["service"] == "volume_down"
@@ -251,7 +252,7 @@ async def test_planner_volume_down_emits_correct_step():
 async def test_planner_volume_set_carries_volume_level():
     from pipeline.agents.planner import plan
     ollama = _make_ollama_returning(_VOLUME_SET_PLAN)
-    result = await plan("set volume to 40 percent", [_MUSIC_ENTITY], [], ollama)
+    result = plan_view(await plan("set volume to 40 percent", [_MUSIC_ENTITY], [], ollama))
     step = result["steps"][0]
     assert step["service"] == "volume_set"
     assert abs(step["volume_level"] - 0.4) < 0.001
@@ -268,7 +269,7 @@ async def test_runner_injects_ma_player_into_volume_up():
         mock_exec.return_value = "Volume up."
         await run_pipeline("louder", ha, ollama, ma=ma, satellite="respeaker_lite")
 
-    called_steps = mock_exec.call_args.kwargs["steps"]
+    called_steps = plan_view(mock_exec.call_args.args[0])["steps"]
     assert called_steps[0]["entity_id"] == "media_player.respeaker_lite_media_player_2"
 
 
@@ -282,6 +283,6 @@ async def test_runner_injects_ma_player_into_volume_down():
         mock_exec.return_value = "Volume down."
         await run_pipeline("quieter", ha, ollama, ma=ma, satellite="respeaker_lite")
 
-    called_steps = mock_exec.call_args.kwargs["steps"]
+    called_steps = plan_view(mock_exec.call_args.args[0])["steps"]
     assert called_steps[0]["entity_id"] == "media_player.respeaker_lite_media_player_2"
 

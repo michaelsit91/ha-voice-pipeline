@@ -1,3 +1,4 @@
+from tests._plan_helpers import execute_legacy
 """Error-path UX tests: user always hears a spoken response, never a raw 500.
 
 Uses FastAPI TestClient (no lifespan triggered — no live HA/Ollama needed).
@@ -67,7 +68,7 @@ async def test_partial_failure_llm_error_falls_back_to_static_sentence():
         {"entity_id": "light.b", "outcome": "failed", "error": "timeout"},
     ]
     with patch.object(executor, "_run_step", new=AsyncMock(side_effect=results)):
-        text = await execute(intent="action", steps=steps, ha=MagicMock(),
+        text = await execute_legacy(intent="action", steps=steps, ha=MagicMock(),
                              ollama=ollama, ok_response="Light is on.")
     assert text == "Done, but 1 device(s) didn't respond."
 
@@ -85,6 +86,6 @@ async def test_partial_failure_llm_ok_still_uses_llm_sentence():
         {"entity_id": "light.b", "outcome": "failed", "error": "timeout"},
     ]
     with patch.object(executor, "_run_step", new=AsyncMock(side_effect=results)):
-        text = await execute(intent="action", steps=steps, ha=MagicMock(),
+        text = await execute_legacy(intent="action", steps=steps, ha=MagicMock(),
                              ollama=ollama, ok_response="Light is on.")
     assert text == "Light A is on but light B didn't respond."

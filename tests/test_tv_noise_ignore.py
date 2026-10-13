@@ -1,3 +1,4 @@
+from tests._plan_helpers import plan_view
 """TV-noise rejection: planner classifies non-directed speech as intent=ignore,
 runner responds with silence instead of a spoken error."""
 import json
@@ -34,7 +35,7 @@ class TestPlannerIgnoreIntent:
         """intent=ignore with no steps must NOT trigger the attempt-2 retry."""
         ollama = MagicMock()
         ollama.chat = AsyncMock(return_value=_ignore_json())
-        result = await plan("flable suit of jade", [], [], ollama)
+        result = plan_view(await plan("flable suit of jade", [], [], ollama))
         assert result["intent"] == "ignore"
         assert ollama.chat.await_count == 1
 

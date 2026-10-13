@@ -1,21 +1,13 @@
 import json, logging, re
 from pipeline.ollama_client import OllamaClient
+# One definition, shared with the router: two copies of this regex -- one with
+# the stop(?!...music) lookahead and one without -- is exactly how "stop the
+# music" becomes a cancellation again.
+from pipeline.decide.slots import HESITATION_PATTERNS as _HESITATION_PATTERNS
+from pipeline.plan import Plan, Step
+from pipeline.vocabulary import scope_of as _scope_of
 
 log = logging.getLogger("pipeline")
-
-# Words that signal the user is pausing, retracting, or didn't mean to issue a command.
-# Detected before the LLM is called — zero latency, no Ollama round-trip.
-_HESITATION_PATTERNS = re.compile(
-    r"\b(hold on|hold up|wait|never mind|nevermind|forget it|forget that|"
-    r"cancel|stop(?!\s+(?:\w+\s+)*(?:music|playing|song|track))|abort|"
-    r"actually|scratch that|no wait|hang on)\b"
-    # Chinese hesitation / cancellation words (no \b needed for CJK)
-    r"|等一下|等等|算了|不对|取消|停一下|不用了|算了吧|不是这个",
-    re.IGNORECASE,
-)
-
-_HESITATION_RESPONSE = {"corrected": "", "intent": "hesitation", "steps": [],
-                        "ok_response": "OK.", "fail_response": ""}
 
 # JSON schema enforced by Ollama — prevents malformed output entirely.
 _RESPONSE_SCHEMA = {
@@ -249,38 +241,6 @@ def _fuzzy_resolve(candidate: str, valid_ids: set[str]) -> str | None:
     return None
 
 
-# Device words that scope a command to a kind of thing. Keyed by the domain the
-# word implies, but the match is deliberately made against the entity NAME too:
-# in a Zigbee house most lights and fans are `switch.*` entities
-# ("switch.office_2_gang_right" is named "Office Ceiling Fan"), so a
-# domain-only filter would drop every real device the user meant.
-_DEVICE_WORDS: dict[str, tuple[str, ...]] = {
-    "light":   ("light", "lights", "lamp", "lamps"),
-    "fan":     ("fan", "fans"),
-    "cover":   ("blind", "blinds", "curtain", "curtains", "shutter", "shutters"),
-    "climate": ("thermostat", "aircon", "airconditioning", "heater"),
-}
-
-# Phrases that deliberately cross device types. They switch the guard off
-# rather than narrowing it — "turn off everything" means everything.
-_BROAD_TERMS = ("everything", "every thing", "all devices", "anything",
-                "the whole house", "all of it")
-
-
-def _scope_of(transcript: str) -> tuple[set[str], tuple[str, ...]]:
-    """(domains, name words) the transcript scopes itself to, or empty if it
-    names no device type — in which case nothing is filtered."""
-    t = transcript.lower()
-    if any(b in t for b in _BROAD_TERMS):
-        return set(), ()
-    domains, words = set(), []
-    for domain, synonyms in _DEVICE_WORDS.items():
-        if any(re.search(rf"\b{re.escape(w)}\b", t) for w in synonyms):
-            domains.add(domain)
-            words.extend(synonyms)
-    return domains, tuple(words)
-
-
 def _drop_offtarget(steps: list[dict], entities: list[dict],
                     transcript: str) -> list[dict]:
     """Drop entities the user's own words exclude.
@@ -455,14 +415,47 @@ def _validate_steps(steps: list[dict], entities: list[dict], areas: list[dict],
     return merged
 
 
+def _to_plan(parsed: dict) -> Plan:
+    """Convert the validated planner dict into the shared Plan type."""
+    steps = []
+    for s in parsed.get("steps", ()):
+        data = {k: v for k, v in s.items()
+                if k not in ("domain", "service", "entity_id", "area_id")}
+        eid = s.get("entity_id") or ""
+        steps.append(Step(
+            domain=s.get("domain", ""), service=s.get("service", ""),
+            entity_id=tuple(eid) if isinstance(eid, list) else eid,
+            area_id=s.get("area_id", "") or "", data=data,
+        ))
+    return Plan(
+        intent=parsed.get("intent", "action"), steps=tuple(steps),
+        ok_response=parsed.get("ok_response", ""),
+        already_response=parsed.get("already_response", ""),
+        fail_response=parsed.get("fail_response", ""),
+        source="planner",
+    )
+
+
 async def plan(
     transcript: str,
     entities: list[dict],
     areas: list[dict],
     ollama: OllamaClient,
-) -> dict:
+) -> Plan:
     if _HESITATION_PATTERNS.search(transcript):
-        return _HESITATION_RESPONSE
+        return Plan(intent="hesitation", source="hesitation")
+    parsed = await _plan_dict(transcript, entities, areas, ollama)
+    log.info("PLAN | intent=%s corrected=%r steps=%s",
+             parsed.get("intent"), parsed.get("corrected"), parsed.get("steps"))
+    return _to_plan(parsed)
+
+
+async def _plan_dict(
+    transcript: str,
+    entities: list[dict],
+    areas: list[dict],
+    ollama: OllamaClient,
+) -> dict:
 
     context   = _build_context(entities, areas)
     base_user = f"{context}\n\nTranscript: {transcript}"

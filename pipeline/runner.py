@@ -1,9 +1,11 @@
-import asyncio, logging, re
+import asyncio, json, logging, os, re, time
+from dataclasses import asdict, dataclass, field, replace
 from pipeline.ha_client import HAClient
 from pipeline.ollama_client import OllamaClient
-from pipeline.agents.planner import plan, _HESITATION_PATTERNS
-from pipeline.agents.executor import (execute, _run_music_step, _speak_states)
-from pipeline.agents.jev_gate import jev_gate, GateResult, JevClient
+from pipeline.agents.executor import MUSIC_NOT_FOUND, execute, _speak_states
+from pipeline.agents.planner import plan as plan_with_llm
+from pipeline.decide.router import RouteContext, route
+from pipeline.plan import Defer, Plan
 
 log = logging.getLogger("pipeline")
 
@@ -14,6 +16,58 @@ _CJK_RE = re.compile(r'[一-鿿㐀-䶿＀-￯]')
 _FILTER_MAX = 25
 _STOP_WORDS = {"is","the","a","an","all","on","off","of","and","or","to","in",
                "are","was","it","be","turn","what","how","does","do"}
+
+
+ACTION_AUTHORITIES = ("gate_then_planner", "gate")
+BLOCKED_REPLY = "Sorry, I couldn't tell what to do."
+
+
+def _parse_authority(value: str) -> str:
+    # Raised at import so a typo stops the container instead of silently
+    # meaning "permissive".
+    if value not in ACTION_AUTHORITIES:
+        raise ValueError(f"ACTION_AUTHORITY={value!r}; "
+                         f"expected one of {ACTION_AUTHORITIES}")
+    return value
+
+
+ACTION_AUTHORITY = _parse_authority(
+    os.getenv("ACTION_AUTHORITY", "gate_then_planner"))
+
+
+def _authorised(plan: Plan, mode: str, music_retry: bool = False) -> bool:
+    """Under "gate" the planner may decline, read, and correct the title of a
+    music request the gate already routed. It may not choose an action."""
+    if mode == "gate_then_planner" or plan.source != "planner":
+        return True
+    if plan.intent in ("ignore", "hesitation"):
+        return True
+    if plan.intent == "query" and all(s.service == "get_state"
+                                      for s in plan.steps):
+        return True
+    return (music_retry and len(plan.steps) == 1
+            and (plan.steps[0].domain, plan.steps[0].service)
+            == ("music_assistant", "play_media"))
+
+
+@dataclass
+class _Outcome:
+    """One line per utterance, for counting. Holds no transcript and no entity
+    id: the transcript is already logged at INFO, and this line is meant for
+    grep | jq, not for reading back what someone said."""
+    source: str = ""
+    intent: str = ""
+    defer: str | None = None
+    blocked: bool = False
+    services: list[str] = field(default_factory=list)
+
+    def record(self, plan: Plan) -> None:
+        self.source, self.intent = plan.source, plan.intent
+        self.services = [f"{s.domain}.{s.service}" for s in plan.steps]
+
+    def line(self, ms: int) -> str:
+        return "OUTCOME " + json.dumps({**asdict(self), "ms": ms},
+                                       separators=(",", ":"))
 
 
 def _is_cjk(text: str) -> bool:
@@ -57,108 +111,127 @@ async def run_pipeline(
     transcript: str,
     ha: HAClient,
     ollama: OllamaClient,
-    jev: JevClient | None = None,
+    jev=None,
     ma=None,
     satellite: str | None = None,
     spotify_search=None,
 ) -> str:
-    # Hesitation/cancellation — zero latency, no model calls needed
-    if _HESITATION_PATTERNS.search(transcript):
-        log.info("PLAN | intent=hesitation  transcript=%r", transcript)
-        return ""
+    outcome = _Outcome()
+    started = time.monotonic()
+    try:
+        return await _run(transcript, ha, ollama, jev, ma, satellite,
+                          spotify_search, outcome)
+    finally:
+        log.info(outcome.line(round((time.monotonic() - started) * 1000)))
 
+
+async def _run(transcript: str, ha: HAClient, ollama: OllamaClient, jev, ma,
+               satellite: str | None, spotify_search, outcome: _Outcome) -> str:
     entities, areas = await asyncio.gather(ha.get_entities(), ha.get_areas())
-    filtered = _filter_entities(entities, transcript)
+    # `filtered` is the shortlist the entity decision chooses from; the unfiltered
+    # roster is needed to resolve a whole-room command, whose members do not all
+    # carry the spoken words in their names.
+    ctx = RouteContext(entities=entities, areas=areas,
+                       filtered=_filter_entities(entities, transcript))
 
-    # OpenJev gate: classifies intent, routes to IGNORE/EXECUTE/PLANNER.
-    # With no gate client every transcript goes to the planner — the same route
+    # With no gate client every transcript goes to the planner -- the same route
     # a gate error takes, and how the pipeline behaved before the gate existed.
-    gate = (await jev_gate(transcript, filtered, jev) if jev is not None
-            else GateResult(decision="PLANNER", reason="no_gate_client"))
+    decided = (await route(transcript, ctx, jev) if jev is not None
+               else Defer("no_gate_client"))
 
-    if gate.decision == "IGNORE":
-        log.info("JEV | IGNORE  transcript=%r", transcript)
+    if isinstance(decided, Plan):
+        plan = _inject_ma_player(decided, ma, satellite)
+        if plan is None:
+            # A media command names no device, so with no satellite player there
+            # is nothing to act on.
+            log.warning("ROUTE | no MA player for satellite %r", satellite)
+            decided = Defer("no_ma_player")
+    if isinstance(decided, Defer):
+        log.info("ROUTE | deferring to planner: %s", decided.reason)
+        outcome.defer = decided.reason
+        plan = _inject_ma_player(
+            await plan_with_llm(transcript, ctx.filtered, areas, ollama),
+            ma, satellite)
+    outcome.record(plan)
+
+    if plan.intent in ("ignore", "hesitation"):
+        log.info("IGNORE | %s: %r", plan.intent, transcript)
         return ""
-
-    # A media-control decision names no device, so it needs the satellite's
-    # Music Assistant player. Resolve it BEFORE the execute branch: with no
-    # player there is nothing to act on, and the decision has to become a
-    # planner fallthrough rather than an execute against an empty entity_id.
-    if gate.decision == "EXECUTE" and gate.needs_ma_player:
-        ma_player = ma.resolve_player(satellite) if ma is not None else None
-        if ma_player:
-            gate.entity_id = ma_player
-        else:
-            log.warning("JEV | no MA player for satellite %r → PLANNER", satellite)
-            gate = GateResult(decision="PLANNER", reason="no_ma_player")
-
-    if gate.decision == "EXECUTE":
-        step = {"domain": gate.domain, "service": gate.service,
-                "entity_id": gate.entity_id}
-        log.info("JEV | EXECUTE %s.%s  entity=%s", gate.domain, gate.service, step.get("entity_id"))
-        jev_intent = "query" if gate.service == "get_state" else "action"
-        return await execute(
-            intent=jev_intent,
-            steps=[step],
-            ha=ha,
-            ollama=ollama,
-            ok_response="",
-            already_response="",
-            fail_response="",
-            ma=ma,
-            spotify_search=spotify_search,
-            entity_names={e["entity_id"]: e["name"] for e in entities},
-        )
-
-    # PLANNER path (gate uncertain, multi-device, music, climate, or gate error)
-    planned = await plan(transcript, filtered, areas, ollama)
-    log.info("PLAN | intent=%s corrected=%r steps=%s",
-             planned.get("intent"), planned.get("corrected"), planned.get("steps"))
-
-    if planned.get("intent") == "ignore":
-        log.info("IGNORE | non-directed speech: %r", transcript)
-        return ""
-    if not planned.get("steps"):
+    if not plan.steps:
         return "Sorry, I didn't understand that command."
 
-    if ma is not None:
-        ma_player = ma.resolve_player(satellite)
-        if ma_player:
-            for step in planned["steps"]:
-                if step.get("domain") == "music_assistant":
-                    step["entity_id"] = ma_player
-                elif (step.get("domain") == "media_player"
-                      and step.get("service") in _MUSIC_CONTROL_SERVICES):
-                    step["entity_id"] = ma_player
+    if plan.intent == "query" and all(s.service == "get_state" for s in plan.steps):
+        spoken = await _read_states(plan, ha, entities)
+        if spoken:
+            return spoken
 
-    # State queries: read directly without executor LLM
-    if planned.get("intent") == "query":
-        steps = planned["steps"]
-        if all(s.get("service") == "get_state" for s in steps):
-            entity_map = {e["entity_id"]: e["name"] for e in entities}
-            eids = [s["entity_id"] for s in steps
-                    if isinstance(s.get("entity_id"), str)]
-            if eids:
-                try:
-                    states = await asyncio.gather(
-                        *[ha.get_state(eid) for eid in eids], return_exceptions=True
-                    )
-                    valid = [(entity_map.get(st["entity_id"], st["entity_id"]), st["state"])
-                             for st in states if not isinstance(st, Exception)]
-                    if valid:
-                        return _speak_states(valid)
-                except Exception:
-                    pass
+    out = await _execute(plan, ha, ollama, ma, spotify_search, entities, outcome)
+    if out == MUSIC_NOT_FOUND:
+        # The one retry loop in this pipeline. A gate-sourced music query is the
+        # raw transcript; when Music Assistant resolves nothing, the planner gets
+        # one chance to correct the title. Do not add a second loop here.
+        log.info("ROUTE | music miss on a raw query -- retrying via planner")
+        outcome.defer = "music_not_found"
+        retry = _inject_ma_player(
+            await plan_with_llm(transcript, ctx.filtered, areas, ollama),
+            ma, satellite)
+        if retry.intent in ("ignore", "hesitation") or not retry.steps:
+            outcome.record(retry)
+            return "Sorry, I couldn't find that."
+        # A planner-sourced query never defers on a miss, so the executor speaks
+        # its own "couldn't find" here; MUSIC_NOT_FOUND cannot come back.
+        out = await _execute(retry, ha, ollama, ma, spotify_search, entities,
+                             outcome, music_retry=True)
+    return out
 
-    return await execute(
-        intent=planned["intent"],
-        steps=planned["steps"],
-        ha=ha,
-        ollama=ollama,
-        ok_response=planned.get("ok_response", ""),
-        already_response=planned.get("already_response", ""),
-        fail_response=planned.get("fail_response", ""),
-        ma=ma,
-        spotify_search=spotify_search,
-        entity_names={e["entity_id"]: e["name"] for e in entities},
-    )
+
+def _inject_ma_player(plan: Plan, ma, satellite: str | None) -> Plan | None:
+    """Point music and media-control steps at the satellite's own player.
+
+    Returns None only for a plan that needs a player and cannot get one. A
+    planner plan never needs one, so for it this never returns None.
+    """
+    player = ma.resolve_player(satellite) if ma is not None else None
+    if plan.needs_ma_player:
+        if not player:
+            return None
+        return replace(plan, steps=tuple(
+            s if s.entity_id else replace(s, entity_id=player)
+            for s in plan.steps))
+    if not player:
+        return plan
+    return replace(plan, steps=tuple(
+        replace(s, entity_id=player)
+        if s.domain == "music_assistant"
+        or (s.domain == "media_player" and s.service in _MUSIC_CONTROL_SERVICES)
+        else s
+        for s in plan.steps))
+
+
+async def _read_states(plan: Plan, ha: HAClient, entities: list[dict]) -> str:
+    """Answer an all-get_state query directly, without the executor."""
+    names = {e["entity_id"]: e["name"] for e in entities}
+    eids = [s.entity_id for s in plan.steps
+            if isinstance(s.entity_id, str) and s.entity_id]
+    if not eids:
+        return ""
+    try:
+        states = await asyncio.gather(*[ha.get_state(e) for e in eids],
+                                      return_exceptions=True)
+        valid = [(names.get(st["entity_id"], st["entity_id"]), st["state"])
+                 for st in states if not isinstance(st, Exception)]
+    except Exception:
+        return ""
+    return _speak_states(valid) if valid else ""
+
+
+async def _execute(plan: Plan, ha: HAClient, ollama: OllamaClient, ma,
+                   spotify_search, entities: list[dict], outcome: _Outcome,
+                   music_retry: bool = False) -> str:
+    outcome.record(plan)
+    if not _authorised(plan, ACTION_AUTHORITY, music_retry):
+        outcome.blocked = True
+        log.warning("AUTHORITY | planner action blocked: %s", outcome.services)
+        return BLOCKED_REPLY
+    return await execute(plan, ha, ollama, ma=ma, spotify_search=spotify_search,
+                         entity_names={e["entity_id"]: e["name"] for e in entities})

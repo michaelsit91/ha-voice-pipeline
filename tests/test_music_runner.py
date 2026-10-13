@@ -1,3 +1,4 @@
+from tests._plan_helpers import plan_view
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from pipeline.runner import run_pipeline
@@ -59,7 +60,7 @@ async def test_runner_injects_satellite_player_into_music_step():
         mock_exec.return_value = "Playing Blinding Lights by The Weeknd."
         await run_pipeline("play something upbeat", ha, ollama, ma=ma, satellite="respeaker_lite")
 
-    called_steps = mock_exec.call_args.kwargs["steps"]
+    called_steps = plan_view(mock_exec.call_args.args[0])["steps"]
     assert called_steps[0]["entity_id"] == "media_player.respeaker_lite_media_player_2"
     ma.resolve_player.assert_called_once_with("respeaker_lite")
 
@@ -120,7 +121,7 @@ async def test_media_control_without_a_player_reaches_the_planner():
     volume_up against an empty entity_id just fails at Home Assistant."""
     from unittest.mock import patch
     from pipeline import runner as _runner
-    from pipeline.agents.jev_gate import GateResult
+    from pipeline.plan import Plan, Step
 
     ha = MagicMock()
     ha.get_entities = AsyncMock(return_value=[
@@ -131,11 +132,11 @@ async def test_media_control_without_a_player_reaches_the_planner():
                                          '"steps":[],"ok_response":"","already_response":"",'
                                          '"fail_response":""}')
 
-    gate = AsyncMock(return_value=GateResult(
-        decision="EXECUTE", domain="media_player", service="volume_up",
-        entity_id="", needs_ma_player=True))
+    gate = AsyncMock(return_value=Plan(
+        intent="action", needs_ma_player=True,
+        steps=(Step(domain="media_player", service="volume_up"),)))
 
-    with patch.object(_runner, "jev_gate", gate), \
+    with patch.object(_runner, "route", gate), \
          patch.object(_runner, "execute", AsyncMock()) as mock_exec:
         resp = await _runner.run_pipeline("louder", ha, ollama, jev=MagicMock(), ma=None)
 

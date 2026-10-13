@@ -1,10 +1,11 @@
+from tests._plan_helpers import execute_legacy
 """Spoken-response UX: informative failures, friendly names, no raw HA states."""
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from pipeline import runner
 from pipeline.agents import executor
 from pipeline.agents.executor import execute
-from pipeline.agents.jev_gate import GateResult
+from pipeline.plan import Plan, Step
 
 
 def _ha(entities=None, state="on"):
@@ -20,10 +21,11 @@ def _ha(entities=None, state="on"):
 def _gate(service, entity_id="light.kitchen", domain="light"):
     """Patch the gate into its EXECUTE decision, so these assert the spoken
     result of the gate's direct-execute path without calling a model."""
+    intent = "query" if service == "get_state" else "action"
     return patch.object(
-        runner, "jev_gate",
-        AsyncMock(return_value=GateResult(decision="EXECUTE", entity_id=entity_id,
-                                          domain=domain, service=service)))
+        runner, "route",
+        AsyncMock(return_value=Plan(intent=intent, steps=(
+            Step(domain=domain, service=service, entity_id=entity_id),))))
 
 
 @pytest.mark.asyncio
@@ -66,7 +68,7 @@ async def test_partial_failure_prompt_uses_friendly_names():
     names = {"light.living_room_3_gang_1_left_3": "Living Room Middle Ceiling Light",
              "light.kitchen": "Kitchen Light"}
     with patch.object(executor, "_run_step", new=AsyncMock(side_effect=results)):
-        await execute(intent="action", steps=steps, ha=MagicMock(), ollama=ollama,
+        await execute_legacy(intent="action", steps=steps, ha=MagicMock(), ollama=ollama,
                       ok_response="ok", entity_names=names)
     prompt = ollama.chat.await_args.kwargs["user"]
     assert "Living Room Middle Ceiling Light" in prompt
@@ -85,7 +87,7 @@ async def test_single_step_action_success_is_terse():
     fast path ("Done.") instead of a varied full sentence."""
     steps = [{"domain": "light", "service": "turn_on", "entity_id": "light.a"}]
     with _step_results([{"entity_id": "light.a", "outcome": "success"}]):
-        text = await execute(intent="action", steps=steps, ha=MagicMock(),
+        text = await execute_legacy(intent="action", steps=steps, ha=MagicMock(),
                              ollama=MagicMock(), ok_response="The office light is now on.")
     assert text == "Done."
 
@@ -96,7 +98,7 @@ async def test_multi_step_success_keeps_informative_sentence():
              {"domain": "fan", "service": "turn_off", "entity_id": "fan.b"}]
     with _step_results([{"entity_id": "light.a", "outcome": "success"},
                         {"entity_id": "fan.b", "outcome": "success"}]):
-        text = await execute(intent="action", steps=steps, ha=MagicMock(),
+        text = await execute_legacy(intent="action", steps=steps, ha=MagicMock(),
                              ollama=MagicMock(), ok_response="Lights and fan are off.")
     assert "lights and fan are off" in text.lower()
 
@@ -105,7 +107,7 @@ async def test_multi_step_success_keeps_informative_sentence():
 async def test_already_case_stays_informative():
     steps = [{"domain": "light", "service": "turn_on", "entity_id": "light.a"}]
     with _step_results([{"entity_id": "light.a", "outcome": "already"}]):
-        text = await execute(intent="action", steps=steps, ha=MagicMock(), ollama=MagicMock(),
+        text = await execute_legacy(intent="action", steps=steps, ha=MagicMock(), ollama=MagicMock(),
                              ok_response="The light is now on.",
                              already_response="The light is already on.")
     assert "already on" in text.lower()
@@ -116,7 +118,7 @@ async def test_query_reaching_the_executor_speaks_state_not_done():
     """A question that falls past the query fast path must still be answered with
     the state. The action register's "Done." is not an answer to a question."""
     ha = _ha(state="on")
-    resp = await execute(intent="query",
+    resp = await execute_legacy(intent="query",
                          steps=[{"domain": "light", "service": "get_state",
                                  "entity_id": "light.kitchen"}],
                          ha=ha, ollama=MagicMock(),
@@ -129,7 +131,7 @@ async def test_query_intent_never_actuates():
     """A misclassified query carrying a write step must not toggle the device —
     asking whether a light is on cannot be allowed to turn it off."""
     ha = _ha()
-    resp = await execute(intent="query",
+    resp = await execute_legacy(intent="query",
                          steps=[{"domain": "light", "service": "toggle",
                                  "entity_id": "light.kitchen"}],
                          ha=ha, ollama=MagicMock())

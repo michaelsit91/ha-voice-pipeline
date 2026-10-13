@@ -1,3 +1,4 @@
+from tests._plan_helpers import execute_legacy
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch, call
 from pipeline.agents.executor import _run_music_step, _run_volume_step, execute, _VOLUME_STEP
@@ -235,7 +236,7 @@ async def test_execute_routes_music_step_through_ma():
     ha = _make_ha()
     ollama = MagicMock()
 
-    result = await execute(
+    result = await execute_legacy(
         intent="action", steps=steps, ha=ha, ollama=ollama,
         ok_response="Playing.", ma=ma,
     )
@@ -256,7 +257,7 @@ async def test_execute_music_step_without_ma_returns_error():
     ha = _make_ha()
     ollama = MagicMock()
 
-    result = await execute(
+    result = await execute_legacy(
         intent="action", steps=steps, ha=ha, ollama=ollama,
         ok_response="Playing.", ma=None,
     )

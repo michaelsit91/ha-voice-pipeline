@@ -1,0 +1,22 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "HA Voice Pipeline",
+        "description": "Point Home Assistant at the pipeline service.",
+        "data": {
+          "url": "Pipeline URL",
+          "api_key": "API key (leave blank if API_KEY is unset)",
+          "timeout": "Request timeout (seconds)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach the pipeline at that URL.",
+      "degraded": "The pipeline answered but reports a dependency down. Check its /health/deep output."
+    },
+    "abort": {
+      "already_configured": "This pipeline is already configured."
+    }
+  }
+}

@@ -1,3 +1,4 @@
+from tests._plan_helpers import plan_view
 import json
 
 import pytest
@@ -16,7 +17,7 @@ async def test_retries_with_thinking_when_first_attempt_has_no_steps():
     ollama = MagicMock()
     ollama.chat = AsyncMock(side_effect=[_EMPTY, _GOOD])
     entities = [{"entity_id": "light.a", "name": "A", "state": "on"}]
-    result = await planner.plan("turn on the light", entities, [], ollama)
+    result = plan_view(await planner.plan("turn on the light", entities, [], ollama))
     assert result["steps"], "should recover steps on the thinking retry"
     assert ollama.chat.await_count == 2
     # fast path first (no thinking), thinking only on retry
@@ -29,7 +30,7 @@ async def test_no_retry_when_first_attempt_succeeds():
     ollama = MagicMock()
     ollama.chat = AsyncMock(side_effect=[_GOOD])
     entities = [{"entity_id": "light.a", "name": "A", "state": "on"}]
-    result = await planner.plan("turn on the light", entities, [], ollama)
+    result = plan_view(await planner.plan("turn on the light", entities, [], ollama))
     assert result["steps"]
     assert ollama.chat.await_count == 1  # fast path only, no thinking cost
     assert ollama.chat.await_args_list[0].kwargs.get("think") in (False, None)
@@ -60,7 +61,7 @@ async def test_response_naming_a_dropped_device_is_not_spoken():
     ollama = MagicMock()
     ollama.chat = AsyncMock(return_value=plan_json)
 
-    out = await planner.plan("turn off all the fans", entities, [], ollama)
+    out = plan_view(await planner.plan("turn off all the fans", entities, [], ollama))
 
     assert out["steps"] == [{"domain": "fan", "service": "turn_off",
                              "entity_id": "fan.office"}]
@@ -84,5 +85,5 @@ async def test_an_untouched_plan_keeps_its_spoken_response():
     ollama = MagicMock()
     ollama.chat = AsyncMock(return_value=plan_json)
 
-    out = await planner.plan("turn off the office fan", entities, [], ollama)
+    out = plan_view(await planner.plan("turn off the office fan", entities, [], ollama))
     assert out["ok_response"] == "The office fan is now off."

@@ -2,6 +2,7 @@ import asyncio, json, logging, os, random
 from pipeline.ha_client import HAClient
 from pipeline.ollama_client import OllamaClient
 from pipeline.music_assistant_client import MusicAssistantClient
+from pipeline.plan import Plan
 
 log = logging.getLogger("pipeline")
 
@@ -278,6 +279,7 @@ async def _run_music_step(
     ha: HAClient,
     ma: MusicAssistantClient,
     spotify_search=None,
+    defer_on_miss: bool = False,
 ) -> str:
     """Execute one music_assistant.play_media step: resolve then play."""
     query      = step.get("query", "")
@@ -292,6 +294,11 @@ async def _run_music_step(
 
     best = await _resolve_media(query, artist, media_type, ma, spotify_search)
     if best is None:
+        # A gate-sourced query is the raw transcript, so a miss may just be STT
+        # damage the planner can correct. A planner-sourced query was already
+        # corrected, so retrying would ask the same question twice.
+        if defer_on_miss:
+            return MUSIC_NOT_FOUND
         return f"Sorry, I couldn't find {query}."
 
     uri         = best["uri"]
@@ -330,18 +337,29 @@ async def _run_music_step(
     return f"Playing {track_name}."
 
 
+MUSIC_NOT_FOUND = "\x00music_not_found"  # sentinel, never spoken
+
+
 async def execute(
-    intent: str,
-    steps: list[dict],
+    plan: Plan,
     ha: HAClient,
     ollama: OllamaClient,
-    ok_response: str = "",
-    already_response: str = "",
-    fail_response: str = "",
     ma: MusicAssistantClient | None = None,
     spotify_search=None,
     entity_names: dict[str, str] | None = None,
 ) -> str:
+    # Adapter boundary: the body below reads flat dicts with .get(), and the
+    # HA service allowlist lives in it. Converting here keeps that module -- the
+    # security boundary -- unchanged.
+    intent = plan.intent
+    steps = [s.as_dict() for s in plan.steps]
+    ok_response = plan.ok_response
+    already_response = plan.already_response
+    fail_response = plan.fail_response
+
+    if intent in ("ignore", "hesitation"):
+        return ""
+
     # Music steps are handled separately — branch before HA execution
     music_steps = [s for s in steps if s.get("domain") == "music_assistant"]
     if music_steps:
@@ -353,7 +371,8 @@ async def execute(
             log.warning("EXEC | ignoring %d extra music step(s): %s",
                         len(music_steps) - 1,
                         [st.get("query") for st in music_steps[1:]])
-        return await _run_music_step(music_steps[0], ha, ma, spotify_search)
+        return await _run_music_step(music_steps[0], ha, ma, spotify_search,
+                                     defer_on_miss=plan.source == "gate")
 
     # A question must never actuate. When the planner labels a transcript a query
     # but emits a write step, the write is dropped rather than executed — asking

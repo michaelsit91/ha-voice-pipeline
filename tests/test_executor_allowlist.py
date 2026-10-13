@@ -1,3 +1,4 @@
+from tests._plan_helpers import execute_legacy
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from pipeline.agents import executor
@@ -66,6 +67,6 @@ async def test_extra_music_steps_are_reported_not_silently_dropped():
              {"domain": "music_assistant", "service": "play_media",
               "query": "second", "entity_id": "media_player.a"}]
     with patch.object(executor.log, "warning") as warn:
-        await executor.execute(intent="action", steps=steps, ha=ha,
+        await execute_legacy(intent="action", steps=steps, ha=ha,
                                ollama=MagicMock(), ma=ma)
     assert any("second" in str(call.args) for call in warn.call_args_list)

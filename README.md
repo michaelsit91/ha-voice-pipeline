@@ -65,13 +65,39 @@ docker compose up -d --build
 
 The container exposes port `18795` (configurable via `PORT` in `config.env`).
 
-### 4. Configure Home Assistant
+### 4. Install the Home Assistant integration
 
-1. In HA go to **Settings → Voice assistants → Add assistant**
-2. Set the conversation agent to **OpenAI Conversation** (or compatible)
-3. Set the API endpoint to `http://<your-docker-host>:18795/v1`
-4. Set the model name to match your `MODEL` env var
-5. Assign the assistant to your voice satellite(s)
+Install through HACS: **HACS → Integrations → ⋮ → Custom repositories**, add
+`https://github.com/michaelsit91/ha-voice-pipeline` as an **Integration**, install
+**HA Voice Pipeline**, and restart HA. Without HACS, copy
+`custom_components/ha_voice_pipeline/` into your HA config directory and restart.
+
+Then **Settings → Devices & Services → Add Integration → HA Voice
+Pipeline** and give it the pipeline URL (`http://<your-docker-host>:18795`). The
+config flow probes `/health/deep`, so a wrong URL or a down dependency is
+rejected at setup rather than at the first voice command.
+
+Then **Settings → Voice assistants**, set the conversation agent to **Voice
+Pipeline**, and assign the assistant to your satellite(s).
+
+The integration is ~120 lines and imports no LLM SDK. It exists because the
+pipeline needs exactly one field of an OpenAI response — the assistant message
+text — and no tool calling, streaming or prompt templating. Routing that through
+`extended_openai_conversation` meant depending on the `openai` package, whose
+`~=2.21.0` pin collided with HA core's 2.45 and took voice down for 20 days.
+
+**Two release cadences.** The Docker service is deployed from the branch and
+carries no version. The integration is versioned by
+`custom_components/ha_voice_pipeline/manifest.json`, bumped **only** when files
+under `custom_components/` change, and a matching git tag is cut so HACS offers
+a release rather than the default branch. A service-only change must not bump it.
+
+No brand asset is shipped, so HACS shows its generic integration icon.
+
+It also forwards the satellite. `ConversationInput.satellite_id` is slugged the
+same way `music_assistant_client.py` slugs it and passed as `?satellite=`, so a
+`"play …"` lands on the speaker that heard it. Without it `resolve_player()`
+falls back to the first player it discovered, which is one arbitrary speaker.
 
 ---
 
@@ -82,7 +108,7 @@ after every command, and that is deliberate.
 
 ### Silent acknowledgement
 
-A successful fast-path action returns an **empty response body**. The satellite plays its
+A successful action can return an **empty response body**. The satellite plays its
 own success chime (firmware `on_end`), so speaking "OK" on top of it is slower and
 redundant. The empty string is the ack.
 
@@ -93,7 +119,7 @@ Speech is produced only when the words carry information the chime cannot:
 
 | Outcome | Spoken response |
 |---|---|
-| Fast-path action succeeded | `""` — silence, chime only |
+| Gate EXECUTE, action succeeded | `"Done."` — the chime is the real ack |
 | Hesitation / cancellation | `""` — silence |
 | `intent="ignore"` (non-directed speech) | `""` — silence |
 | Planner-path action, single step, succeeded | `"Done."` |
@@ -105,7 +131,7 @@ Speech is produced only when the words carry information the chime cannot:
 
 **If you are writing or reading tests: an empty string is a pass, not a failure.**
 Stale assertions expecting spoken text after a successful action have already bitten
-this repo once. `tests/test_fast_path_routing.py` documents the contract.
+this repo once. `tests/test_spoken_ux.py` documents the contract.
 
 ### `intent="ignore"` — non-directed speech
 
@@ -137,25 +163,87 @@ through to the media-stop fast path.
 
 ### The OpenJev gate
 
-`pipeline/agents/jev_gate.py` reads typed option logits from the same model the
-planner uses (one forward pass per decision, `max_tokens: 1`) and routes the
-transcript to IGNORE, EXECUTE or PLANNER. It replaced a regex + fuzzy-match fast
-path. It handles straight onto a Home Assistant call:
+`pipeline/decide/` reads typed option logits from the same model the
+planner uses — one forward pass per decision, `max_tokens: 1`, no text generated
+— and routes the transcript to IGNORE, EXECUTE or PLANNER. It replaced a regex +
+fuzzy-match fast path. The technique is [SemIf](https://github.com/TheoLeeCJ/SemIf)'s
+(MIT); this is an independent implementation over HTTP, so no model is loaded
+in-process and the gate costs no extra VRAM.
 
-- on / off / toggle for `light`, `switch`, `fan`, `input_boolean`
-- whole-room commands (`"kitchen lights off"`) resolved to an `area_id`
-- volume up / down / set to N percent, media stop, media pause
-- `"play <query>"` / `"put on <query>"`, with `by <artist>`, and `album` / `playlist` / `artist` prefixes
-- state queries (`"is the office light on"`, `"what's …"`)
+Decisions are asked **in order**, not concurrently: llama-router serialises
+concurrent requests onto one upstream instance whatever `--parallel` says
+(`asyncio.gather` 429 ms vs 432 ms for a plain loop), so a settled answer
+stopping the remaining calls is a real saving. Background speech costs one call.
 
-It only fires on a **confident, unambiguous single target**: the best fuzzy score must
-reach `FAST_PATH_MIN_SCORE` (default 82) *and* beat the runner-up by `FAST_PATH_MARGIN`
-(default 8). Anything multi-clause (contains `" and "`), vague (`"play some music"`,
-`"play something relaxing"`), or unrecognised returns `None` and falls through to the
-planner. So do fast-path plans that cannot resolve a Music Assistant player.
+| Call | Question | Outcome |
+|---|---|---|
+| A | directed speech, or background? | `no` ≥ `JEV_BG_THRESHOLD` → IGNORE; `yes` < `JEV_CMD_THRESHOLD` → PLANNER |
+| — | single device, or a whole room? | **no model call** — see below |
+| D | which service? | `play_media` → EXECUTE with the spoken query (one planner retry if Music Assistant finds nothing); volume/media → EXECUTE on the satellite's player; `volume_set` / `set_temperature` take their value from the transcript or defer |
+| E | which room? *(group only)* | < `JEV_AREA_THRESHOLD` → PLANNER |
+| C | which entity? *(single only)* | < `JEV_ENT_THRESHOLD` → PLANNER; `climate.*` → PLANNER |
 
-Fast-path actions are **optimistic** — no state readback — so they cannot say
-"it's already on". They return silence instead.
+Any gate failure falls through to the planner, so an unreachable model degrades
+to the pre-gate behaviour rather than an error.
+
+#### Configuration
+
+| Env var | Default | Effect |
+|---|---:|---|
+| `ACTION_AUTHORITY` | `gate_then_planner` | `gate` forbids the planner from actuating; see `docs/superpowers/specs/2026-10-13-action-authority-design.md` |
+| `JEV_BG_THRESHOLD` | 80 | `no` mass at or above this → `Plan(ignore)` |
+| `JEV_CMD_THRESHOLD` | 70 | `yes` mass below this → defer to the planner |
+| `JEV_ENT_THRESHOLD` | 80 | entity confidence below this → defer |
+| `JEV_AREA_THRESHOLD` | 70 | area confidence below this → defer |
+| `JEV_AREA_NAME_MIN` | 80 | fuzzy score a transcript word needs against an area name before the area decision runs at all |
+
+The `JEV_*` values are conditional option scores, not calibrated confidence: a
+threshold is a tuning knob, not a probability of being right.
+
+Under `gate` the planner still runs on a deferral, because it is what turns
+background speech into IGNORE, but it may only ignore, read state, or correct the
+title of a music request the gate already routed. Anything else is refused with
+`Sorry, I couldn't tell what to do.` Any other value stops the service at startup.
+
+Every request logs one `OUTCOME` line — which producer answered, its intent, the
+deferral reason, whether it was blocked, the `domain.service`s it ran, and the
+latency — with no transcript and no entity id:
+
+```bash
+docker logs ha-voice-pipeline 2>&1 | grep -o 'OUTCOME .*' | cut -d' ' -f2- | jq -c
+```
+
+#### Scope is decided without the model
+
+The gate originally asked the model whether the target was one device or a group.
+Measured on qwen3.5-4b, that question carries no usable signal:
+
+| Transcript | `single` | `group` |
+|---|---:|---:|
+| `turn off the kitchen lights` | 79.9% | 19.4% |
+| `turn off the office light` | 79.9% | 19.4% |
+| `honey I told you he was coming back tomorrow` | 52.9% | 45.2% |
+
+A plural room command and a singular device command read *identically*, so every
+room-wide command fell under the threshold and executed on one arbitrary device.
+Scope is a syntactic property of the transcript, so `_is_group_scope` decides it
+from morphology — a plural device noun, or `all` / `every` / `both` / `whole`.
+
+#### Rooms resolve to entity_ids, never to an area_id
+
+Once scope is known, the area question separates cleanly (`kitchen` 99.9%,
+`office` 100.0%). Two guards sit around it:
+
+- **It cannot report "no room named."** `turn off the lights` reads Living Room
+  84.6% — a prior, not a resolution. So call E only runs once a transcript word
+  has fuzzy-matched a known area name at `JEV_AREA_NAME_MIN` (default 80), which
+  still tolerates STT damage: `kichen` scores 92.3 against `Kitchen`.
+- **The step carries explicit `entity_id`s.** In this house the kitchen ceiling
+  lights are `switch.*` Zigbee relays, so `light.turn_off` with
+  `area_id: kitchen` would match nothing at all. `_resolve_group` intersects
+  area membership with the kind of device named, and collapses the mirrored
+  `switch.*`/`light.*` pair Zigbee2MQTT creates for one physical relay so the
+  gang is not dispatched to twice.
 
 ### Adaptive thinking retry
 
@@ -211,7 +299,7 @@ pip install -r requirements-dev.txt
 Unit tests (no HA required):
 
 ```bash
-pytest tests/test_music_executor.py tests/test_music_control.py tests/test_spotify_connect_sync.py -v
+pytest tests/test_router.py tests/test_slots.py tests/test_decisions.py tests/test_music_executor.py tests/test_music_control.py -v
 ```
 
 Integration tests (require live HA + Ollama — set env vars first):
@@ -255,12 +343,14 @@ Home Assistant  ──▶  /v1/chat/completions
 | File | Responsibility |
 |---|---|
 | `pipeline/server.py` | FastAPI app, OpenAI-compatible `/v1/chat/completions` |
-| `pipeline/runner.py` | Orchestration: entity filtering, plan → execute |
+| `pipeline/runner.py` | Orchestration: entity filtering, gate → plan → execute |
+| `pipeline/decide/router.py` | Option-logit decision tree: returns a `Plan`, or a named `Defer` to the planner |
 | `pipeline/agents/planner.py` | LLM prompt, JSON schema, entity validation |
 | `pipeline/agents/executor.py` | HA service execution, volume steps, response variation |
 | `pipeline/ha_client.py` | HA REST API client |
 | `pipeline/music_assistant_client.py` | Music Assistant search + satellite discovery |
-| `pipeline/spotify_connect_sync.py` | Spotify Connect token management + playback transfer |
+| `pipeline/spotify_search.py` | Fuzzy music search over Music Assistant's own search |
+| `custom_components/ha_voice_pipeline/` | The Home Assistant conversation agent |
 
 ---
 
