@@ -119,3 +119,67 @@ def music_query(transcript: str) -> str | None:
     if query.lower() in ("the", "a", "an"):
         return None
     return query or None
+
+
+_CJK_RE = re.compile(r'[一-鿿㐀-䶿＀-￯]')
+
+
+def is_cjk(text: str) -> bool:
+    return len(_CJK_RE.findall(text)) >= 2
+
+
+# STT verb damage measured on real transcripts. Fixed only before a device
+# phrase ("the", "my", "all"), so "turn of events" reaches no rule.
+_VERB_FIXES = [
+    (re.compile(r"\b(?:tun|tern|torn)\b(?=\s+(?:on|off?)\b)", re.IGNORECASE), "turn"),
+    (re.compile(r"\b(turn|switch|power) of (?=(?:the|my|all|every)\b)", re.IGNORECASE), r"\1 off "),
+    (re.compile(r"\bswich\b", re.IGNORECASE), "switch"),
+]
+_QUESTION_RE = re.compile(
+    r"^\s*(?:is|are|was|were|does|do)\b.*\b(?:on|off|open|closed|running)\b\s*\??\s*$"
+    r"|^\s*what(?:'s|\s+is)\s+the\s+(?:state|status)\s+of\b",
+    re.IGNORECASE)
+_ON_OFF_RE = re.compile(r"\b(?:turn|switch|power)\b(?:\s+[\w'-]+){0,6}?\s+(on|off)\b",
+                        re.IGNORECASE)
+_VOLUME_UP_RE = re.compile(r"\b(?:louder|volume up|turn (?:up the volume|the volume up))\b",
+                           re.IGNORECASE)
+_VOLUME_DOWN_RE = re.compile(
+    r"\b(?:quieter|softer|volume down|turn (?:down the volume|the volume down))\b", re.IGNORECASE)
+_VOLUME_WORD_RE = re.compile(r"\bvolume\b", re.IGNORECASE)
+_PAUSE_RE = re.compile(r"^\s*(?:please\s+)?pause\b", re.IGNORECASE)
+_STOP_MEDIA_RE = re.compile(r"\bstop (?:the )?(?:music|playing|song|track)\b", re.IGNORECASE)
+_TOGGLE_RE = re.compile(r"\btoggle\b", re.IGNORECASE)
+
+
+def service(transcript: str) -> str | None:
+    """The action the words state outright, or None for the model to decide.
+
+    Order matters: a question is checked first so "is the light on" can never
+    become turn_on, and media and temperature come before on/off so "turn the
+    volume down" is not read as a switch.
+    """
+    t = transcript
+    for pattern, fix in _VERB_FIXES:
+        t = pattern.sub(fix, t)
+    if _QUESTION_RE.search(t):
+        return "get_state"
+    if temperature(t) is not None:
+        return "set_temperature"
+    if percentage(t) is not None and _VOLUME_WORD_RE.search(t):
+        return "volume_set"
+    if _VOLUME_UP_RE.search(t):
+        return "volume_up"
+    if _VOLUME_DOWN_RE.search(t):
+        return "volume_down"
+    if _PAUSE_RE.search(t):
+        return "media_pause"
+    if _STOP_MEDIA_RE.search(t):
+        return "media_stop"
+    if music_query(t):
+        return "play_media"
+    if _TOGGLE_RE.search(t):
+        return "toggle"
+    m = _ON_OFF_RE.search(t)
+    if m:
+        return "turn_on" if m.group(1).lower() == "on" else "turn_off"
+    return None

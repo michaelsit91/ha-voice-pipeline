@@ -30,10 +30,15 @@ SERVICES: list[tuple[str, str, str]] = [
 _SVC_LIST_STR = "\n".join(f"{k}) {label}" for k, _, label in SERVICES)
 SVC_MAP = {k.lower(): svc for k, svc, _ in SERVICES}
 
+# Everything static goes in the system prompt and the user message carries only
+# what varies. This model is hybrid (recurrent + attention), so llama.cpp reuses
+# the prompt cache up to a message boundary, never part-way into a message:
+# static text in the user message was re-read on every new utterance (440 ms on
+# the 35B), in the system message it is reused (120 ms).
 _INTENT_SYS = (
-    "Smart home command detector. Known devices: {device_names}. "
+    "Smart home command detector. "
     "Reply yes if the transcript is a command or question addressed to a smart home assistant "
-    "about one of these devices. "
+    "about one of the known devices. "
     "Reply no if it is background speech: past-tense narrative, third-party conversation, "
     "TV or movie dialogue, song lyrics, or speech not addressed to the assistant. "
     "Reply with ONLY one word: yes or no."
@@ -47,6 +52,9 @@ _ENTITY_SYS = ("Match a smart home voice command to exactly ONE specific device.
 # which known room was meant -- not whether one was named at all.
 _AREA_SYS = ("Identify which room a smart home voice command refers to. "
              "Reply with ONLY the letter.")
+
+
+TRANSCRIPT_LAST = "Transcript: {t}\n\nBest match letter:"
 
 
 def _sanitise_name(name: str) -> str:
@@ -69,6 +77,12 @@ def build_entity_list(entities: list[dict]) -> tuple[list[tuple[str, str, str]],
     return mapping, "\n".join(f"{l}) {n}" for l, _, n in mapping)
 
 
+def roster_names(entities: list[dict]) -> str:
+    """Every device name in the roster, sorted and de-duplicated, so the text is
+    identical on every utterance and stays in the prompt cache."""
+    return ", ".join(sorted({_sanitise_name(e["name"]) for e in entities}))
+
+
 def build_area_list(areas: list[dict]) -> tuple[list[tuple[str, str]], str]:
     capped = areas[:len(_LETTERS)]
     mapping = [(_LETTERS[i], a["area_id"]) for i, a in enumerate(capped)]
@@ -79,7 +93,7 @@ def build_area_list(areas: list[dict]) -> tuple[list[tuple[str, str]], str]:
 
 async def is_directed(client, transcript: str, device_names: str) -> Decision:
     choice = await client.choose(
-        _INTENT_SYS.format(device_names=device_names),
+        f"{_INTENT_SYS}\n\nKnown devices: {device_names}.",
         f"Transcript: {transcript}",
         ["yes", "no"],
     )
@@ -88,8 +102,8 @@ async def is_directed(client, transcript: str, device_names: str) -> Decision:
 
 async def which_service(client, transcript: str) -> Decision:
     choice = await client.choose(
-        _SERVICE_SYS,
-        f"Transcript: {transcript}\n\nActions:\n{_SVC_LIST_STR}\n\nBest match letter:",
+        f"{_SERVICE_SYS}\n\nActions:\n{_SVC_LIST_STR}",
+        TRANSCRIPT_LAST.format(t=transcript),
         list(SVC_MAP),
     )
     return Decision(value=SVC_MAP.get(choice.top, ""),
@@ -101,9 +115,8 @@ async def which_entity(client, transcript: str,
     options = [l.lower() for l, _, _ in entity_map]
     choice = await client.choose(
         _ENTITY_SYS,
-        f"Transcript: {transcript}\n\nDevices:\n"
-        + "\n".join(f"{l}) {n}" for l, _, n in entity_map)
-        + "\n\nBest match letter:",
+        "Devices:\n" + "\n".join(f"{l}) {n}" for l, _, n in entity_map)
+        + "\n\n" + TRANSCRIPT_LAST.format(t=transcript),
         options,
     )
     by_letter = {l.lower(): eid for l, eid, _ in entity_map}
@@ -121,8 +134,8 @@ async def which_area(client, transcript: str,
     model must be shown the room NAMES."""
     options = [l.lower() for l, _ in area_map]
     choice = await client.choose(
-        _AREA_SYS,
-        f"Transcript: {transcript}\n\nRooms:\n{area_prompt}\n\nBest match letter:",
+        f"{_AREA_SYS}\n\nRooms:\n{area_prompt}",
+        TRANSCRIPT_LAST.format(t=transcript),
         options,
     )
     by_letter = {l.lower(): aid for l, aid in area_map}

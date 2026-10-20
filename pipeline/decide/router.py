@@ -19,6 +19,10 @@ log = logging.getLogger("pipeline")
 
 _BG_THRESHOLD   = int(os.getenv("JEV_BG_THRESHOLD",   "80"))
 _CMD_THRESHOLD  = int(os.getenv("JEV_CMD_THRESHOLD",  "70"))
+# The command bar when a rule has already read the action off the words: that is
+# evidence of a command in its own right. Measured on the 35B, "louder" read 68%
+# and "play blinding lights" 56%, so the full bar sent both to the planner.
+_RULE_CMD_THRESHOLD = int(os.getenv("JEV_RULE_CMD_THRESHOLD", "50"))
 _ENT_THRESHOLD  = int(os.getenv("JEV_ENT_THRESHOLD",  "80"))
 _AREA_THRESHOLD = int(os.getenv("JEV_AREA_THRESHOLD", "70"))
 _AREA_NAME_MIN  = int(os.getenv("JEV_AREA_NAME_MIN",  "80"))
@@ -58,23 +62,30 @@ async def route(transcript: str, ctx: RouteContext, client) -> Plan | Defer:
 
 
 async def _route(transcript: str, ctx: RouteContext, client) -> Plan | Defer:
+    # Measured 2026-10-18: the 35B read Chinese commands as background speech
+    # and ignored them; the 4B picked the wrong device. The planner, given the
+    # whole roster, gets them right.
+    if slots.is_cjk(transcript):
+        return Defer("cjk")
     entity_map, _ = dec.build_entity_list(ctx.filtered)
     if not entity_map:
         return Defer("no_gateable_entities")
 
-    device_names = ", ".join(n for _, _, n in entity_map)
-
-    directed = await dec.is_directed(client, transcript, device_names)
+    # The whole roster, not the shortlist: a per-utterance list made every new
+    # transcript re-read ~85 tokens, 0.3-0.9 s on the 35B against 0.06 s cached.
+    directed = await dec.is_directed(client, transcript, dec.roster_names(ctx.entities))
     if directed.value == "no" and directed.confidence >= _BG_THRESHOLD:
         log.info("ROUTE | background(%.0f%%) -> IGNORE", directed.confidence)
         return Plan(intent="ignore")
     cmd_conf = directed.confidence if directed.value == "yes" else 0.0
-    if cmd_conf < _CMD_THRESHOLD:
+    ruled = slots.service(transcript)
+    if cmd_conf < (_RULE_CMD_THRESHOLD if ruled else _CMD_THRESHOLD):
         log.info("ROUTE | command(%.0f%%) < threshold -> planner", cmd_conf)
         return Defer(f"low_cmd_{cmd_conf:.0f}pct")
 
-    service_d = await dec.which_service(client, transcript)
-    service = service_d.value
+    # A rule that reads the action off the words saves a model call; only an
+    # action no rule can read is asked of the model.
+    service = ruled or (await dec.which_service(client, transcript)).value
     if not service:
         return Defer("unknown_service")
 

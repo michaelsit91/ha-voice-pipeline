@@ -4,6 +4,7 @@ from pipeline.ha_client import HAClient
 from pipeline.ollama_client import OllamaClient
 from pipeline.agents.executor import MUSIC_NOT_FOUND, execute, _speak_states
 from pipeline.agents.planner import plan as plan_with_llm
+from pipeline.decide import slots
 from pipeline.decide.router import RouteContext, route
 from pipeline.plan import Defer, Plan
 
@@ -12,7 +13,6 @@ log = logging.getLogger("pipeline")
 _MUSIC_CONTROL_SERVICES = frozenset({"media_stop", "media_pause",
                                       "volume_up", "volume_down", "volume_set"})
 
-_CJK_RE = re.compile(r'[一-鿿㐀-䶿＀-￯]')
 _FILTER_MAX = 25
 _STOP_WORDS = {"is","the","a","an","all","on","off","of","and","or","to","in",
                "are","was","it","be","turn","what","how","does","do"}
@@ -70,10 +70,6 @@ class _Outcome:
                                        separators=(",", ":"))
 
 
-def _is_cjk(text: str) -> bool:
-    return len(_CJK_RE.findall(text)) >= 2
-
-
 def _fuzzy_entity_candidates(
     transcript: str, entities: list[dict], exclude: set[str], threshold: int = 72, limit: int = 8
 ) -> list[dict]:
@@ -90,7 +86,7 @@ def _fuzzy_entity_candidates(
 
 
 def _filter_entities(entities: list[dict], transcript: str) -> list[dict]:
-    if _is_cjk(transcript):
+    if slots.is_cjk(transcript):
         return entities
     words = {w.lower() for w in re.split(r'\W+', transcript) if len(w) > 2} - _STOP_WORDS
     if not words:

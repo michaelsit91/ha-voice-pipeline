@@ -263,3 +263,91 @@ async def test_a_room_command_sends_each_domain_its_own_service():
     assert sorted((s.domain, s.entity_id) for s in plan.steps) == [
         ("light", ("light.bedroom_bulb",)), ("switch", ("switch.bedroom_lamp",))]
     assert all(s.service == "turn_off" for s in plan.steps)
+
+
+@pytest.mark.asyncio
+async def test_chinese_goes_to_the_planner_without_a_gate_call():
+    """Measured 2026-10-18: the 35B gate read Chinese commands as background
+    speech and IGNORED them; the 4B picked the wrong device. The planner, given
+    the whole roster, gets them right."""
+    class _NoCalls:
+        async def choose(self, system, user, options):
+            raise AssertionError("the gate must not be asked about a Chinese command")
+
+    ctx = r.RouteContext(entities=LIVE_ENTITIES, areas=AREAS, filtered=LIVE_ENTITIES)
+    got = await r.route("打开办公室灯", ctx, _NoCalls())
+    assert isinstance(got, Defer) and got.reason == "cjk"
+
+
+@pytest.mark.asyncio
+async def test_a_rule_decided_action_skips_the_service_call():
+    asked = []
+
+    class _Client:
+        async def choose(self, system, user, options):
+            asked.append(system)
+            return Choice(top="yes", probs={o: (99.0 if o == "yes" else 0.0) for o in options})
+
+    ctx = r.RouteContext(entities=LIVE_ENTITIES, areas=AREAS, filtered=LIVE_ENTITIES)
+    got = await r.route("turn off the office light", ctx, _Client())
+    assert isinstance(got, Plan) and got.steps[0].service == "turn_off"
+    assert len(asked) == 1  # is_directed only: service by rule, entity by name
+
+
+@pytest.mark.asyncio
+async def test_the_directed_prompt_names_the_whole_roster_so_it_stays_cached():
+    """Measured live 2026-10-19: with the per-utterance shortlist in it, a new
+    transcript cost 0.3-0.9 s on the 35B against 0.06 s once cached. Only the
+    transcript may differ between two utterances."""
+    asked = []
+
+    class _Client:
+        async def choose(self, system, user, options):
+            asked.append(system)
+            return Choice(top="no", probs={o: (99.0 if o == "no" else 0.0) for o in options})
+
+    office = [e for e in LIVE_ENTITIES if e["name"] == "Office Light"]
+    kitchen = [e for e in LIVE_ENTITIES if e["name"].startswith("Kitchen")]
+    await r.route("turn off the office light", r.RouteContext(LIVE_ENTITIES, AREAS, office), _Client())
+    await r.route("turn on the kitchen light", r.RouteContext(LIVE_ENTITIES, AREAS, kitchen), _Client())
+    first, second = asked
+    assert first == second
+    assert all(e["name"] in first for e in LIVE_ENTITIES)
+
+
+def _directed_client(yes_pct):
+    class _Client:
+        async def choose(self, system, user, options):
+            probs = {o: 0.0 for o in options}
+            if "yes" in options:
+                probs.update(yes=yes_pct, no=100.0 - yes_pct)
+            else:
+                probs[options[0]] = 99.0
+            top = max(probs, key=probs.get)
+            return Choice(top=top, probs=probs)
+    return _Client()
+
+
+@pytest.mark.asyncio
+async def test_a_rule_read_command_passes_on_a_lower_directed_confidence():
+    """Measured live 2026-10-19 on the 35B: "louder" read directed 68% and
+    "play blinding lights" 56%, under the 70% bar, so both took the planner
+    (1.4-1.8 s). When a rule has already read the action off the words, that
+    is evidence of a command in its own right."""
+    ctx = r.RouteContext(entities=LIVE_ENTITIES, areas=AREAS, filtered=LIVE_ENTITIES)
+    got = await r.route("play blinding lights", ctx, _directed_client(56.0))
+    assert isinstance(got, Plan) and got.steps[0].service == "play_media"
+
+
+@pytest.mark.asyncio
+async def test_without_a_rule_the_directed_bar_is_unchanged():
+    ctx = r.RouteContext(entities=LIVE_ENTITIES, areas=AREAS, filtered=LIVE_ENTITIES)
+    got = await r.route("make the office dark", ctx, _directed_client(56.0))
+    assert isinstance(got, Defer) and got.reason.startswith("low_cmd")
+
+
+@pytest.mark.asyncio
+async def test_confident_background_speech_is_still_ignored_when_a_rule_fires():
+    ctx = r.RouteContext(entities=LIVE_ENTITIES, areas=AREAS, filtered=LIVE_ENTITIES)
+    got = await r.route("play blinding lights", ctx, _directed_client(10.0))
+    assert isinstance(got, Plan) and got.intent == "ignore"

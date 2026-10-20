@@ -100,3 +100,50 @@ def test_hesitation_short_circuits_but_not_stop_the_music():
     assert slots.is_hesitation("等一下") is True
     assert slots.is_hesitation("stop the music") is False
     assert slots.is_hesitation("stop playing") is False
+
+
+# The action is a property of the words. A rule that fires saves a model call on
+# the voice path; one that does not returns None and the model decides, as before.
+@pytest.mark.parametrize("transcript,service", [
+    ("turn on the office light", "turn_on"),
+    ("turn the office light off", "turn_off"),
+    ("switch off the hallway cabinet lamp", "turn_off"),
+    ("turn of the ofice fan", "turn_off"),
+    ("tun of the oface seeling fan", "turn_off"),
+    ("tern on the office lait", "turn_on"),
+    ("power off the TV", "turn_off"),
+    ("turn off everything", "turn_off"),
+    ("toggle the bedroom fan", "toggle"),
+    ("is the guest room fan on", "get_state"),
+    ("are the kitchen lights off?", "get_state"),
+    ("is the office light running", "get_state"),
+    ("what's the status of the office fan", "get_state"),
+    ("louder", "volume_up"),
+    ("turn the volume down", "volume_down"),
+    ("set volume to 40 percent", "volume_set"),
+    ("pause the music", "media_pause"),
+    ("stop the music", "media_stop"),
+    ("play blinding lights", "play_media"),
+    ("set the aircon to 22", "set_temperature"),
+])
+def test_service_rules(transcript, service):
+    assert slots.service(transcript) == service
+
+
+@pytest.mark.parametrize("transcript", [
+    "make the guest room dark",      # no verb a rule can read: the model decides
+    "turn of events",                # "turn of" is fixed only before a device phrase
+    "is it on sale",                 # a question, but not about a device state
+    "he said he turned off the lights yesterday",
+    "dim the kitchen lights",
+])
+def test_service_rules_decline_what_they_cannot_read(transcript):
+    assert slots.service(transcript) is None
+
+
+@pytest.mark.parametrize("transcript,cjk", [
+    ("打开办公室灯", True), ("办公室灯开着吗", True),
+    ("turn on the office light", False), ("play 周杰伦", True),
+])
+def test_is_cjk(transcript, cjk):
+    assert slots.is_cjk(transcript) is cjk
