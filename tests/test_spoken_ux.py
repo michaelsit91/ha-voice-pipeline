@@ -106,11 +106,24 @@ async def test_multi_step_success_keeps_informative_sentence():
 @pytest.mark.asyncio
 async def test_already_case_stays_informative():
     steps = [{"domain": "light", "service": "turn_on", "entity_id": "light.a"}]
-    with _step_results([{"entity_id": "light.a", "outcome": "already"}]):
+    with _step_results([{"entity_id": "light.a", "outcome": "already",
+                         "state_before": "on", "state_after": "on"}]):
         text = await execute_legacy(intent="action", steps=steps, ha=MagicMock(), ollama=MagicMock(),
                              ok_response="The light is now on.",
-                             already_response="The light is already on.")
-    assert "already on" in text.lower()
+                             entity_names={"light.a": "Office Light"})
+    assert text == "The Office Light is already on."
+
+
+@pytest.mark.asyncio
+async def test_already_without_a_readable_state_still_says_already():
+    """Area and multi-entity steps carry no per-device state to name."""
+    steps = [{"domain": "light", "service": "turn_off", "area_id": "kitchen"},
+             {"domain": "fan", "service": "turn_off", "entity_id": ["fan.a", "fan.b"]}]
+    with _step_results([{"entity_id": "kitchen", "outcome": "already"},
+                        {"entity_id": ["fan.a", "fan.b"], "outcome": "already"}]):
+        text = await execute_legacy(intent="action", steps=steps, ha=MagicMock(),
+                                    ollama=MagicMock(), ok_response="Kitchen and fans are off.")
+    assert text == "That's already done."
 
 
 @pytest.mark.asyncio

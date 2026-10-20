@@ -130,7 +130,8 @@ async def _run(transcript: str, ha: HAClient, ollama: OllamaClient, jev, ma,
     entities, areas = await asyncio.gather(ha.get_entities(), ha.get_areas())
     # `filtered` is the shortlist the entity decision chooses from; the unfiltered
     # roster is needed to resolve a whole-room command, whose members do not all
-    # carry the spoken words in their names.
+    # carry the spoken words in their names. The planner always gets the whole
+    # roster: an identical device table on every utterance stays in the prompt cache.
     ctx = RouteContext(entities=entities, areas=areas,
                        filtered=_filter_entities(entities, transcript))
 
@@ -150,7 +151,7 @@ async def _run(transcript: str, ha: HAClient, ollama: OllamaClient, jev, ma,
         log.info("ROUTE | deferring to planner: %s", decided.reason)
         outcome.defer = decided.reason
         plan = _inject_ma_player(
-            await plan_with_llm(transcript, ctx.filtered, areas, ollama),
+            await plan_with_llm(transcript, entities, areas, ollama),
             ma, satellite)
     outcome.record(plan)
 
@@ -173,7 +174,7 @@ async def _run(transcript: str, ha: HAClient, ollama: OllamaClient, jev, ma,
         log.info("ROUTE | music miss on a raw query -- retrying via planner")
         outcome.defer = "music_not_found"
         retry = _inject_ma_player(
-            await plan_with_llm(transcript, ctx.filtered, areas, ollama),
+            await plan_with_llm(transcript, entities, areas, ollama),
             ma, satellite)
         if retry.intent in ("ignore", "hesitation") or not retry.steps:
             outcome.record(retry)

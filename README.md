@@ -245,23 +245,14 @@ Once scope is known, the area question separates cleanly (`kitchen` 99.9%,
   `switch.*`/`light.*` pair Zigbee2MQTT creates for one physical relay so the
   gang is not dispatched to twice.
 
-### Adaptive thinking retry
+### Planner retry
 
-`plan()` runs at most two passes over Ollama:
-
-| Pass | `think` | Token budget | When it runs |
-|---|---|---|---|
-| 1 | off | `OLLAMA_NUM_PREDICT` (1024) | always |
-| 2 | on | `OLLAMA_NUM_PREDICT_THINK` (8192) | only if pass 1 failed |
-
-Pass 1 is the low-latency default. Pass 2 runs only if pass 1 either failed to parse as
-JSON, or parsed but produced no actionable steps after entity validation — so the
-thinking cost is paid only when the cheap pass was not good enough. The retry also
+`plan()` runs at most two passes, both with thinking off and the same
+`OLLAMA_NUM_PREDICT` (1024) budget. Pass 2 runs only if pass 1 either failed to parse
+as JSON, or parsed but produced no actionable steps after entity validation, and
 re-sends the prompt with an explicit "Reply with ONLY the JSON object" instruction.
-
-The two budgets are separate on purpose: reasoning tokens are drawn from the same budget
-as the answer, so running a thinking pass at 1024 makes the model spend its entire budget
-reasoning and return empty content, which the planner then sees as unparseable.
+Pass 2 used to think; that was measured at 17-65 s and up to 6,420 tokens on a voice
+request, past the client's 60 s timeout.
 
 Both passes run the response through `_validate_steps`, which fuzzy-repairs or drops
 hallucinated `entity_id`s and `area_id`s. Fuzzy repair is confined to the candidate's own

@@ -26,7 +26,7 @@ def test_step_keeps_a_list_entity_id_as_a_list():
 def test_plan_defaults_to_an_empty_gate_action():
     plan = Plan(intent="action")
     assert plan.steps == () and plan.source == "gate"
-    assert plan.ok_response == plan.already_response == plan.fail_response == ""
+    assert plan.ok_response == ""
 
 
 def test_plan_is_immutable():

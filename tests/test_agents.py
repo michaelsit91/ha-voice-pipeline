@@ -69,8 +69,7 @@ async def test_execute_query_returns_state(ha, ollama, ha_context):
     eid = lights[0]["entity_id"]
     steps = [{"domain": "light", "service": "get_state", "entity_id": eid}]
     result = await execute_legacy(intent="query", steps=steps, ha=ha, ollama=ollama,
-                           ok_response=f"The {lights[0]['name']} state was checked.",
-                           fail_response="Could not read state.")
+                           ok_response=f"The {lights[0]['name']} state was checked.")
     assert isinstance(result, str) and len(result) > 0
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -87,8 +86,7 @@ async def test_execute_action_turn_on(ha, ollama, ha_context):
     steps = [{"domain": "light", "service": "turn_on", "entity_id": eid}]
     try:
         result = await execute_legacy(intent="action", steps=steps, ha=ha, ollama=ollama,
-                               ok_response=f"The {lights[0]['name']} is now on.",
-                               fail_response=f"Sorry, I couldn't reach the {lights[0]['name']}.")
+                               ok_response=f"The {lights[0]['name']} is now on.")
         assert isinstance(result, str) and len(result) > 0
     finally:
         if initial is not None:
@@ -114,8 +112,7 @@ async def test_execute_multi_step(ha, ollama, ha_context):
              for l in lights]
     try:
         result = await execute_legacy(intent="action", steps=steps, ha=ha, ollama=ollama,
-                               ok_response="The lights are off.",
-                               fail_response="Couldn't turn off the lights.")
+                               ok_response="The lights are off.")
         assert isinstance(result, str) and len(result) > 0
     finally:
         for eid, state in initial_states.items():

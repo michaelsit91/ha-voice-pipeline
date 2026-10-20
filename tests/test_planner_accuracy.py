@@ -13,8 +13,8 @@ Final summary printed at end: accuracy per category and overall.
 """
 import asyncio, json, os, re, time, pytest
 from pipeline.ollama_client import OllamaClient
-# Scores the model's raw JSON contract, including "corrected", which Plan does
-# not carry -- so this evaluates the dict producer behind plan().
+# Scores the model's raw JSON contract, which Plan does not carry in full --
+# so this evaluates the dict producer behind plan().
 from pipeline.agents.planner import _plan_dict as plan
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
@@ -58,8 +58,7 @@ def _all_entity_ids(result):
 
 def _valid_json(result):
     return (
-        "corrected" in result
-        and "intent" in result
+        "intent" in result
         and "steps" in result
         and isinstance(result["steps"], list)
     )

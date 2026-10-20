@@ -47,8 +47,6 @@ class Plan:
     intent: Intent
     steps: tuple[Step, ...] = ()
     ok_response: str = ""
-    already_response: str = ""
-    fail_response: str = ""
     source: Source = "gate"
     # True -> runner injects ma.resolve_player(satellite) into every step that
     # names no device of its own (volume, media control, music).

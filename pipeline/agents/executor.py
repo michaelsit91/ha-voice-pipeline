@@ -84,6 +84,20 @@ def _speak_state(name: str, state: str) -> str:
     return f"The {name} is {state}."
 
 
+ALREADY_REPLY = "That's already done."
+FAIL_REPLY = "Sorry, I couldn't complete that."
+
+
+def _speak_already(results: list[dict], names: dict[str, str]) -> str:
+    """A single device with a read-back state is named; anything else (areas,
+    entity lists) has no per-device state to name."""
+    if len(results) == 1 and results[0].get("state_after"):
+        r = results[0]
+        name = names.get(r["entity_id"], str(r["entity_id"]))
+        return f"The {name} is already {r['state_after']}."
+    return ALREADY_REPLY
+
+
 def _speak_states(named_states: list[tuple[str, str]]) -> str:
     """Spoken form for one or many device states."""
     if len(named_states) == 1:
@@ -354,8 +368,6 @@ async def execute(
     intent = plan.intent
     steps = [s.as_dict() for s in plan.steps]
     ok_response = plan.ok_response
-    already_response = plan.already_response
-    fail_response = plan.fail_response
 
     if intent in ("ignore", "hesitation"):
         return ""
@@ -404,8 +416,8 @@ async def execute(
             return _speak_states([(names.get(r["entity_id"], str(r["entity_id"])),
                                    r.get("state", "unknown"))
                                   for r in results])
-        if all(r["outcome"] == "already" for r in results) and already_response:
-            return _vary(already_response)
+        if all(r["outcome"] == "already" for r in results):
+            return _speak_already(results, entity_names or {})
         # One confirmation register: simple single-step action successes get the
         # same terse ack as the fast path (pre-cached TTS). Multi-step successes
         # keep the informative sentence — the words carry information there.
@@ -414,7 +426,7 @@ async def execute(
         return _vary(ok_response) if ok_response else "Done."
 
     if n_fail == n_total:
-        return fail_response or "Sorry, I couldn't complete that."
+        return FAIL_REPLY
 
     # Partial failure — one micro-LLM call for an accurate sentence.
     # Speak friendly names, never raw entity_ids ("living room 3 gang 1 left 3").

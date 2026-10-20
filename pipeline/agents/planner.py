@@ -13,7 +13,6 @@ log = logging.getLogger("pipeline")
 _RESPONSE_SCHEMA = {
     "type": "object",
     "properties": {
-        "corrected":     {"type": "string"},
         "intent":        {"type": "string", "enum": ["action", "query", "ignore"]},
         "steps": {
             "type": "array",
@@ -33,19 +32,16 @@ _RESPONSE_SCHEMA = {
             },
         },
         "ok_response":      {"type": "string"},
-        "already_response": {"type": "string"},
-        "fail_response":    {"type": "string"},
     },
-    "required": ["corrected", "intent", "steps", "ok_response", "already_response", "fail_response"],
+    "required": ["intent", "steps", "ok_response"],
 }
 
 _SYSTEM = """\
 You are a voice command parser for a smart home.
 Given a voice transcript (which may contain STT errors) and a list of known devices,
 return a JSON object. The response schema is enforced — fill every field:
-corrected, intent, steps, ok_response, already_response, fail_response.
+intent, steps, ok_response.
 
-- corrected: the transcript with STT errors fixed
 - intent: "action" (change something) | "query" (ask current state) | "ignore"
 
 TARGETING — what goes wrong most often:
@@ -79,7 +75,7 @@ CONSOLIDATION:
 
 INTENT "ignore" — the transcript is NOT addressed to a smart-home assistant: TV/movie
 dialogue, background conversation between people, song lyrics, or a meaningless fragment
-picked up by a false wake. steps MUST be [] and all responses MUST be "".
+picked up by a false wake. steps MUST be [] and ok_response MUST be "".
 Choose "ignore" only on positive evidence that the speech is ABOUT someone or something
 else (third-party narrative, past tense, dialogue, lyrics). Brevity is NOT evidence of
 non-direction: a short phrase naming no device but asking for a change in the room
@@ -100,12 +96,10 @@ SERVICES:
   play_media, and it requires a query. These commands name no device, so entity_id is
   that same media_player entity.
 
-RESPONSES:
-- ALWAYS write all three in English, regardless of the transcript's language.
-- ok_response: short, natural, spoken; name what changed. "The office light is now on."
-- already_response: spoken, for when it is already in the requested state.
-- fail_response: honest spoken apology. "Sorry, I couldn't reach the office light."
-- For query intent, all three may be "".
+RESPONSE:
+- ok_response: ALWAYS in English, regardless of the transcript's language. Short,
+  natural, spoken; name what changed. "The office light is now on."
+- For query and ignore intent, ok_response is "".
 
 --- EXAMPLES ---
 
@@ -113,59 +107,69 @@ Devices: light.office_light,Office Light | fan.office_fan,Office Ceiling Fan | f
 Areas: living_room,Living Room | office,Office | kitchen,Kitchen
 
 Transcript: turn off the kitchen light
-{"corrected":"turn off the kitchen light","intent":"action","steps":[{"domain":"light","service":"turn_off","area_id":"kitchen"}],"ok_response":"The kitchen light is now off.","already_response":"The kitchen light is already off.","fail_response":"Sorry, I couldn't turn off the kitchen light."}
+{"intent":"action","steps":[{"domain":"light","service":"turn_off","area_id":"kitchen"}],"ok_response":"The kitchen light is now off."}
 
 Transcript: tun off the oface silin fan
-{"corrected":"turn off the office ceiling fan","intent":"action","steps":[{"domain":"fan","service":"turn_off","entity_id":"fan.office_fan"}],"ok_response":"The office ceiling fan is now off.","already_response":"The office ceiling fan is already off.","fail_response":"Sorry, I couldn't turn off the office ceiling fan."}
+{"intent":"action","steps":[{"domain":"fan","service":"turn_off","entity_id":"fan.office_fan"}],"ok_response":"The office ceiling fan is now off."}
 
 Transcript: is the office light on
-{"corrected":"is the office light on","intent":"query","steps":[{"domain":"light","service":"get_state","entity_id":"light.office_light"}],"ok_response":"","already_response":"","fail_response":""}
+{"intent":"query","steps":[{"domain":"light","service":"get_state","entity_id":"light.office_light"}],"ok_response":""}
 
 Transcript: make it dark
-{"corrected":"make it dark","intent":"action","steps":[{"domain":"light","service":"turn_off","area_id":"living_room"}],"ok_response":"Lights off.","already_response":"The lights are already off.","fail_response":"Sorry, I couldn't turn the lights off."}
+{"intent":"action","steps":[{"domain":"light","service":"turn_off","area_id":"living_room"}],"ok_response":"Lights off."}
 
 Transcript: turn off all living room lights and the office fan
-{"corrected":"turn off all living room lights and the office fan","intent":"action","steps":[{"domain":"light","service":"turn_off","area_id":"living_room"},{"domain":"fan","service":"turn_off","entity_id":"fan.office_fan"}],"ok_response":"Living room lights and office fan are now off.","already_response":"Those are already off.","fail_response":"Sorry, I couldn't turn those off."}
+{"intent":"action","steps":[{"domain":"light","service":"turn_off","area_id":"living_room"},{"domain":"fan","service":"turn_off","entity_id":"fan.office_fan"}],"ok_response":"Living room lights and office fan are now off."}
 
 Transcript: turn off all the fans
-{"corrected":"turn off all the fans","intent":"action","steps":[{"domain":"fan","service":"turn_off","entity_id":["fan.office_fan","fan.living_room_fan"]}],"ok_response":"All fans are now off.","already_response":"All fans are already off.","fail_response":"Sorry, I couldn't turn off the fans."}
+{"intent":"action","steps":[{"domain":"fan","service":"turn_off","entity_id":["fan.office_fan","fan.living_room_fan"]}],"ok_response":"All fans are now off."}
 
 Transcript: 打开客厅风扇
-{"corrected":"打开客厅风扇","intent":"action","steps":[{"domain":"fan","service":"turn_on","area_id":"living_room"}],"ok_response":"The living room fan is now on.","already_response":"The living room fan is already on.","fail_response":"Sorry, I couldn't turn on the living room fan."}
+{"intent":"action","steps":[{"domain":"fan","service":"turn_on","area_id":"living_room"}],"ok_response":"The living room fan is now on."}
 
 Transcript: flable suit of jade
-{"corrected":"","intent":"ignore","steps":[],"ok_response":"","already_response":"","fail_response":""}
+{"intent":"ignore","steps":[],"ok_response":""}
 
 Transcript: honey I told you he was coming back tomorrow
-{"corrected":"","intent":"ignore","steps":[],"ok_response":"","already_response":"","fail_response":""}
+{"intent":"ignore","steps":[],"ok_response":""}
 
 Devices: media_player.respeaker_lite_media_player_2,Spotify
 
 Transcript: play blinding lights
-{"corrected":"play Blinding Lights","intent":"action","steps":[{"domain":"music_assistant","service":"play_media","entity_id":"media_player.respeaker_lite_media_player_2","query":"Blinding Lights","media_type":"track"}],"ok_response":"Playing Blinding Lights.","already_response":"","fail_response":"Sorry, I couldn't play that."}
+{"intent":"action","steps":[{"domain":"music_assistant","service":"play_media","entity_id":"media_player.respeaker_lite_media_player_2","query":"Blinding Lights","media_type":"track"}],"ok_response":"Playing Blinding Lights."}
 
 Transcript: play something by the weeknd
-{"corrected":"play something by The Weeknd","intent":"action","steps":[{"domain":"music_assistant","service":"play_media","entity_id":"media_player.respeaker_lite_media_player_2","query":"The Weeknd","media_type":"artist"}],"ok_response":"Playing The Weeknd.","already_response":"","fail_response":"Sorry, I couldn't play that."}
+{"intent":"action","steps":[{"domain":"music_assistant","service":"play_media","entity_id":"media_player.respeaker_lite_media_player_2","query":"The Weeknd","media_type":"artist"}],"ok_response":"Playing The Weeknd."}
 
 Transcript: play hotel california by the eagles
-{"corrected":"play Hotel California by the Eagles","intent":"action","steps":[{"domain":"music_assistant","service":"play_media","entity_id":"media_player.respeaker_lite_media_player_2","query":"Hotel California","artist":"Eagles","media_type":"track"}],"ok_response":"Playing Hotel California by the Eagles.","already_response":"","fail_response":"Sorry, I couldn't play that."}
+{"intent":"action","steps":[{"domain":"music_assistant","service":"play_media","entity_id":"media_player.respeaker_lite_media_player_2","query":"Hotel California","artist":"Eagles","media_type":"track"}],"ok_response":"Playing Hotel California by the Eagles."}
 
 Transcript: pause the music
-{"corrected":"pause the music","intent":"action","steps":[{"domain":"media_player","service":"media_pause","entity_id":"media_player.respeaker_lite_media_player_2"}],"ok_response":"Paused.","already_response":"","fail_response":"Sorry, I couldn't pause the music."}
+{"intent":"action","steps":[{"domain":"media_player","service":"media_pause","entity_id":"media_player.respeaker_lite_media_player_2"}],"ok_response":"Paused."}
 
 Transcript: set volume to 40 percent
-{"corrected":"set volume to 40%","intent":"action","steps":[{"domain":"media_player","service":"volume_set","entity_id":"media_player.respeaker_lite_media_player_2","volume_level":0.4}],"ok_response":"Volume set to 40%.","already_response":"","fail_response":"Sorry, I couldn't set the volume."}
+{"intent":"action","steps":[{"domain":"media_player","service":"volume_set","entity_id":"media_player.respeaker_lite_media_player_2","volume_level":0.4}],"ok_response":"Volume set to 40%."}
 """
 
+# A context budget, not a filter: the whole exposed roster is meant to fit. Past
+# it, devices are cut with a warning rather than silently.
+_CONTEXT_MAX_ENTITIES = 150
+
+
 def _build_context(entities: list[dict], areas: list[dict]) -> str:
-    """Build the prompt context from the (already-filtered) entity list.
+    """Build the prompt context from the exposed roster.
     States are intentionally omitted: under the HA roster cache they can be stale
     and must not bias entity/intent selection — the executor's readback is the
-    authority on current state. Caps at 30 entities for the context budget."""
+    authority on current state. Rows are sorted so the table is byte-identical on
+    every utterance, which is what lets the prompt cache reuse it."""
     area_of = {eid: a["area_id"] for a in areas for eid in a.get("entities", ())}
     area_rows = ["area_id,name"] + [f"{a['area_id']},{a['name']}" for a in areas]
+    roster = sorted(entities, key=lambda e: e["entity_id"])
+    if len(roster) > _CONTEXT_MAX_ENTITIES:
+        log.warning("PLAN | roster of %d exceeds the context budget; dropped %d devices",
+                    len(roster), len(roster) - _CONTEXT_MAX_ENTITIES)
     rows = ["entity_id,name,area_id"]
-    for e in entities[:30]:
+    for e in roster[:_CONTEXT_MAX_ENTITIES]:
         rows.append(f"{e['entity_id']},{e['name']},{area_of.get(e['entity_id'], '')}")
     return "Areas:\n" + "\n".join(area_rows) + "\n\nDevices:\n" + "\n".join(rows)
 
@@ -177,7 +181,7 @@ def _extract_json_object(raw: str) -> str:
     otherwise valid object — a stray quote, a markdown fence, or a duplicate of
     the object. Stripping a leading/trailing fence does not remove those, and
     json.loads then fails with "Extra data" on a plan that was actually fine,
-    costing a full thinking retry that returns empty. Scanning to the matching
+    costing a full retry that returns empty. Scanning to the matching
     brace takes the object and ignores whatever follows it.
     """
     start = raw.find("{")
@@ -217,7 +221,7 @@ def _fuzzy_resolve(candidate: str, valid_ids: set[str]) -> str | None:
     action. WRatio is used over token_set_ratio because Zigbee ids carry hardware
     suffixes ("fan.master_bedroom_2_gang_1_right") that token scorers penalise
     heavily — the natural guess "fan.master_bedroom_fan" scored 76 and was
-    dropped, which cost a full thinking retry to re-derive the same answer.
+    dropped, which cost a full retry to re-derive the same answer.
     """
     if not valid_ids:
         return None
@@ -430,8 +434,6 @@ def _to_plan(parsed: dict) -> Plan:
     return Plan(
         intent=parsed.get("intent", "action"), steps=tuple(steps),
         ok_response=parsed.get("ok_response", ""),
-        already_response=parsed.get("already_response", ""),
-        fail_response=parsed.get("fail_response", ""),
         source="planner",
     )
 
@@ -445,8 +447,7 @@ async def plan(
     if _HESITATION_PATTERNS.search(transcript):
         return Plan(intent="hesitation", source="hesitation")
     parsed = await _plan_dict(transcript, entities, areas, ollama)
-    log.info("PLAN | intent=%s corrected=%r steps=%s",
-             parsed.get("intent"), parsed.get("corrected"), parsed.get("steps"))
+    log.info("PLAN | intent=%s steps=%s", parsed.get("intent"), parsed.get("steps"))
     return _to_plan(parsed)
 
 
@@ -457,37 +458,34 @@ async def _plan_dict(
     ollama: OllamaClient,
 ) -> dict:
 
-    context   = _build_context(entities, areas)
-    base_user = f"{context}\n\nTranscript: {transcript}"
+    # The device table is static, so it goes in the system prompt: this model
+    # reuses the prompt cache only up to a message boundary.
+    system    = f"{_SYSTEM}\n{_build_context(entities, areas)}"
+    base_user = f"Transcript: {transcript}"
 
-    # Adaptive two-pass: the fast path runs with thinking OFF for low latency. Only
-    # if the first pass fails to parse OR yields no actionable steps do we retry
-    # with thinking ON (slower, but higher planning accuracy) — so the thinking
-    # cost is paid only when the cheap pass wasn't good enough.
+    # Two passes, both with thinking OFF. Only if the first pass fails to parse OR
+    # yields no actionable steps is it repeated with a stricter instruction. A
+    # thinking retry was measured at 17-65 s and up to 6,420 tokens on a voice
+    # request, past the client's 60 s timeout.
     result: dict | None = None
     for attempt in range(2):
-        think = attempt == 1
         user = base_user if attempt == 0 else (
             f"{base_user}\n\nReply with ONLY the JSON object, no other text."
         )
-        raw = await ollama.chat(system=_SYSTEM, user=user, format=_RESPONSE_SCHEMA, think=think)
+        raw = await ollama.chat(system=system, user=user, format=_RESPONSE_SCHEMA)
         raw = _extract_json_object(raw.strip())
         try:
             parsed = json.loads(raw)
         except json.JSONDecodeError:
             if attempt == 0:
-                log.warning("PLAN | JSONDecodeError on attempt 1, retrying with thinking: %r", raw[:120])
+                log.warning("PLAN | JSONDecodeError on attempt 1, retrying: %r", raw[:120])
                 continue
             log.error("PLAN | JSONDecodeError on attempt 2, giving up: %r", raw[:120])
-            return {"corrected": transcript, "intent": "action", "steps": [],
-                    "ok_response": "", "fail_response": "", "parse_error": raw}
+            return {"intent": "action", "steps": [], "ok_response": "", "parse_error": raw}
 
-        parsed.setdefault("corrected", transcript)
         parsed.setdefault("intent", "action")
         parsed.setdefault("steps", [])
         parsed.setdefault("ok_response", "")
-        parsed.setdefault("already_response", "")
-        parsed.setdefault("fail_response", "")
 
         # Post-validate entity/area ids — fuzzy-fix or drop bad ones
         proposed = parsed["steps"]
@@ -499,13 +497,12 @@ async def _plan_dict(
             # to touch. Drop it and let the executor phrase the result from what
             # actually ran.
             parsed["ok_response"] = ""
-            parsed["already_response"] = ""
         result = parsed
 
         # "ignore" is a deliberate empty plan (TV noise / non-directed speech) —
-        # don't burn the thinking retry on it.
+        # don't burn the retry on it.
         if result["steps"] or result["intent"] == "ignore" or attempt == 1:
             return result
-        log.info("PLAN | no actionable steps on attempt 1 — retrying with thinking")
+        log.info("PLAN | no actionable steps on attempt 1 — retrying")
 
     return result
