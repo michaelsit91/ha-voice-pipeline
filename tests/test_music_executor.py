@@ -234,10 +234,10 @@ async def test_execute_routes_music_step_through_ma():
     }]
     ma = _make_ma([{"uri": "spotify://track/abc", "name": "Blinding Lights", "artist": "The Weeknd"}])
     ha = _make_ha()
-    ollama = MagicMock()
+    llm = MagicMock()
 
     result = await execute_legacy(
-        intent="action", steps=steps, ha=ha, ollama=ollama,
+        intent="action", steps=steps, ha=ha, llm=llm,
         ok_response="Playing.", ma=ma,
     )
 
@@ -255,10 +255,10 @@ async def test_execute_music_step_without_ma_returns_error():
         "media_type": "track",
     }]
     ha = _make_ha()
-    ollama = MagicMock()
+    llm = MagicMock()
 
     result = await execute_legacy(
-        intent="action", steps=steps, ha=ha, ollama=ollama,
+        intent="action", steps=steps, ha=ha, llm=llm,
         ok_response="Playing.", ma=None,
     )
 

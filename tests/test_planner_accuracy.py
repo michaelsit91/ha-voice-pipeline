@@ -12,16 +12,16 @@ Each test case runs RUNS=3 times (LLM is stochastic) and reports per-run and agg
 Final summary printed at end: accuracy per category and overall.
 """
 import asyncio, json, os, re, time, pytest
-from pipeline.ollama_client import OllamaClient
+from pipeline.llm_client import LLMClient
 # Scores the model's raw JSON contract, which Plan does not carry in full --
 # so this evaluates the dict producer behind plan().
 from pipeline.agents.planner import _plan_dict as plan
 
-OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
+LLM_URL = os.getenv("LLM_URL", "http://localhost:11434")
 RUNS       = int(os.getenv("BENCH_RUNS", "3"))
 
-# BENCH_MODEL: use a specific Ollama model name for benchmarking.
-# Must be the EXACT Ollama model tag (e.g. "qwen3:4b", "qwen3:1.7b"), NOT an alias.
+# BENCH_MODEL: use a specific LLM model name for benchmarking.
+# Must be the EXACT LLM model tag (e.g. "qwen3:4b", "qwen3:1.7b"), NOT an alias.
 # This avoids touching the 'default' alias so wyoming-voice and the
 # production pipeline keep using their assigned model uninterrupted.
 # Leave unset to benchmark the same model as production (default alias).
@@ -483,8 +483,8 @@ CASES = [
 # ha and ha_context come from conftest.py (session-scoped).
 
 @pytest.fixture(scope="module")
-def ollama():
-    return OllamaClient(OLLAMA_URL, MODEL)
+def llm():
+    return LLMClient(LLM_URL, MODEL)
 
 # ── Scoring ───────────────────────────────────────────────────────────────────
 _results_store: dict[str, list[dict]] = {}
@@ -511,7 +511,7 @@ def _score_run(case: dict, result: dict) -> dict:
 
 # ── Test runner ───────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("case", CASES, ids=[c["description"][:50] for c in CASES])
-async def test_planner_case(case, ollama, ha_context):
+async def test_planner_case(case, llm, ha_context):
     entities = ha_context["entities"]
     areas    = ha_context["areas"]
     key      = case["description"]
@@ -523,7 +523,7 @@ async def test_planner_case(case, ollama, ha_context):
     for i in range(RUNS):
         t0 = time.perf_counter()
         try:
-            result = await plan(case["transcript"], entities, areas, ollama)
+            result = await plan(case["transcript"], entities, areas, llm)
         except Exception as exc:
             lat = time.perf_counter() - t0
             score = {

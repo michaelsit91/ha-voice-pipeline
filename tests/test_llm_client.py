@@ -1,23 +1,23 @@
 import os, pytest
 import httpx
-from pipeline.ollama_client import OllamaClient
+from pipeline.llm_client import LLMClient
 
 
-def test_ollama_client_reuses_http_client():
-    """OllamaClient._get_client() must return the same instance on repeated calls."""
-    ollama = OllamaClient("http://test:11434", "model")
-    assert ollama._client is None
-    c1 = ollama._get_client()
-    c2 = ollama._get_client()
+def test_llm_client_reuses_http_client():
+    """LLMClient._get_client() must return the same instance on repeated calls."""
+    llm = LLMClient("http://test:11434", "model")
+    assert llm._client is None
+    c1 = llm._get_client()
+    c2 = llm._get_client()
     assert c1 is c2
     assert isinstance(c1, httpx.AsyncClient)
 
-OLLAMA_URL = os.getenv("OLLAMA_URL", "http://homeassistant.local:11434")
+LLM_URL = os.getenv("LLM_URL", "http://homeassistant.local:11434")
 MODEL      = os.getenv("MODEL", "default")
 
 @pytest.fixture(scope="module")
 def client():
-    return OllamaClient(OLLAMA_URL, MODEL)
+    return LLMClient(LLM_URL, MODEL)
 
 @pytest.mark.asyncio
 async def test_chat_returns_string(client):
@@ -45,7 +45,7 @@ async def test_chat_pins_keep_alive_and_num_ctx():
             sent["json"] = json
             return _Resp()
 
-    o = OllamaClient("http://test:11434", "m")
+    o = LLMClient("http://test:11434", "m")
     o._client = _FakeClient()
     o._loop = None
     await o.chat(system="s", user="u")
@@ -68,7 +68,7 @@ async def test_chat_never_asks_for_thinking():
             sent["json"] = json
             return _Resp()
 
-    o = OllamaClient("http://test:11434", "m")
+    o = LLMClient("http://test:11434", "m")
     o._client = _FakeClient()
     o._loop = None
     await o.chat(system="s", user="u")

@@ -17,12 +17,12 @@ async def test_planner_prompt_carries_devices_the_shortlist_would_drop():
     ha = MagicMock()
     ha.get_entities = AsyncMock(return_value=[OFFICE, FAN])
     ha.get_areas = AsyncMock(return_value=[])
-    ollama = MagicMock()
-    ollama.chat = AsyncMock(return_value=json.dumps(
+    llm = MagicMock()
+    llm.chat = AsyncMock(return_value=json.dumps(
         {"intent": "ignore", "steps": [], "ok_response": ""}))
 
-    await run_pipeline("turn off the office light", ha, ollama, jev=None)
+    await run_pipeline("turn off the office light", ha, llm, jev=None)
 
-    system = ollama.chat.await_args.kwargs["system"]
+    system = llm.chat.await_args.kwargs["system"]
     assert OFFICE["entity_id"] in system
     assert FAN["entity_id"] in system

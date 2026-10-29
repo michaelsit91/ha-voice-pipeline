@@ -68,5 +68,5 @@ async def test_extra_music_steps_are_reported_not_silently_dropped():
               "query": "second", "entity_id": "media_player.a"}]
     with patch.object(executor.log, "warning") as warn:
         await execute_legacy(intent="action", steps=steps, ha=ha,
-                               ollama=MagicMock(), ma=ma)
+                               llm=MagicMock(), ma=ma)
     assert any("second" in str(call.args) for call in warn.call_args_list)

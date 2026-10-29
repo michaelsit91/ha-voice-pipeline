@@ -5,8 +5,8 @@ from pipeline.agents.planner import plan
 from pipeline.agents.executor import execute
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_plan_single_action(ollama, ha_context):
-    result = plan_view(await plan("turn on the kitchen light", ha_context["entities"], ha_context["areas"], ollama))
+async def test_plan_single_action(llm, ha_context):
+    result = plan_view(await plan("turn on the kitchen light", ha_context["entities"], ha_context["areas"], llm))
     assert result["intent"] in ("action", "query")
     assert isinstance(result["steps"], list) and len(result["steps"]) >= 1
     step = result["steps"][0]
@@ -18,8 +18,8 @@ async def test_plan_single_action(ollama, ha_context):
         assert "kitchen" in eid
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_plan_fixes_stt_error(ollama, ha_context):
-    result = plan_view(await plan("turn on the kitchin lait", ha_context["entities"], ha_context["areas"], ollama))
+async def test_plan_fixes_stt_error(llm, ha_context):
+    result = plan_view(await plan("turn on the kitchin lait", ha_context["entities"], ha_context["areas"], llm))
     assert len(result["steps"]) >= 1
     eid = result["steps"][0].get("entity_id", result["steps"][0].get("area_id", ""))
     if isinstance(eid, list):
@@ -28,14 +28,14 @@ async def test_plan_fixes_stt_error(ollama, ha_context):
         assert "kitchen" in eid
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_plan_status_query(ollama, ha_context):
-    result = plan_view(await plan("is the living room light on", ha_context["entities"], ha_context["areas"], ollama))
+async def test_plan_status_query(llm, ha_context):
+    result = plan_view(await plan("is the living room light on", ha_context["entities"], ha_context["areas"], llm))
     assert result["intent"] == "query"
     assert len(result["steps"]) >= 1
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_plan_multi_device(ollama, ha_context):
-    result = plan_view(await plan("turn off all living room lights", ha_context["entities"], ha_context["areas"], ollama))
+async def test_plan_multi_device(llm, ha_context):
+    result = plan_view(await plan("turn off all living room lights", ha_context["entities"], ha_context["areas"], llm))
     assert result["intent"] == "action"
     assert len(result["steps"]) == 1, f"Expected 1 consolidated step, got {len(result['steps'])}: {result['steps']}"
     step = result["steps"][0]
@@ -50,8 +50,8 @@ async def test_plan_multi_device(ollama, ha_context):
             assert eid in known, f"Invented entity_id: {eid}"
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_plan_returns_valid_entity_ids(ollama, ha_context):
-    result = plan_view(await plan("turn on the fan", ha_context["entities"], ha_context["areas"], ollama))
+async def test_plan_returns_valid_entity_ids(llm, ha_context):
+    result = plan_view(await plan("turn on the fan", ha_context["entities"], ha_context["areas"], llm))
     known = {e["entity_id"] for e in ha_context["entities"]}
     for step in result["steps"]:
         if isinstance(step.get("entity_id"), list):
@@ -62,18 +62,18 @@ async def test_plan_returns_valid_entity_ids(ollama, ha_context):
         # area_id steps have no entity_id to validate here
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_execute_query_returns_state(ha, ollama, ha_context):
+async def test_execute_query_returns_state(ha, llm, ha_context):
     lights = [e for e in ha_context["entities"] if e["entity_id"].startswith("light.")]
     if not lights:
         pytest.skip("No light entities available in this HA instance")
     eid = lights[0]["entity_id"]
     steps = [{"domain": "light", "service": "get_state", "entity_id": eid}]
-    result = await execute_legacy(intent="query", steps=steps, ha=ha, ollama=ollama,
+    result = await execute_legacy(intent="query", steps=steps, ha=ha, llm=llm,
                            ok_response=f"The {lights[0]['name']} state was checked.")
     assert isinstance(result, str) and len(result) > 0
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_execute_action_turn_on(ha, ollama, ha_context):
+async def test_execute_action_turn_on(ha, llm, ha_context):
     lights = [e for e in ha_context["entities"] if e["entity_id"].startswith("light.")]
     if not lights:
         pytest.skip("No light entities available in this HA instance")
@@ -85,7 +85,7 @@ async def test_execute_action_turn_on(ha, ollama, ha_context):
 
     steps = [{"domain": "light", "service": "turn_on", "entity_id": eid}]
     try:
-        result = await execute_legacy(intent="action", steps=steps, ha=ha, ollama=ollama,
+        result = await execute_legacy(intent="action", steps=steps, ha=ha, llm=llm,
                                ok_response=f"The {lights[0]['name']} is now on.")
         assert isinstance(result, str) and len(result) > 0
     finally:
@@ -97,7 +97,7 @@ async def test_execute_action_turn_on(ha, ollama, ha_context):
                 pass
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_execute_multi_step(ha, ollama, ha_context):
+async def test_execute_multi_step(ha, llm, ha_context):
     lights = [e for e in ha_context["entities"] if e["entity_id"].startswith("light.")][:2]
     # Capture state of each light before the test
     initial_states: dict[str, str] = {}
@@ -111,7 +111,7 @@ async def test_execute_multi_step(ha, ollama, ha_context):
     steps = [{"domain": "light", "service": "turn_off", "entity_id": l["entity_id"]}
              for l in lights]
     try:
-        result = await execute_legacy(intent="action", steps=steps, ha=ha, ollama=ollama,
+        result = await execute_legacy(intent="action", steps=steps, ha=ha, llm=llm,
                                ok_response="The lights are off.")
         assert isinstance(result, str) and len(result) > 0
     finally:

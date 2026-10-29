@@ -1,18 +1,18 @@
 """Contract and error-path tests for pipeline/server.py HTTP endpoints.
 
-Uses FastAPI TestClient (no lifespan triggered — no live HA/Ollama needed).
+Uses FastAPI TestClient (no lifespan triggered — no live HA/LLM needed).
 """
 import ast, os, pathlib, pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 # Set env vars before importing server (module-level init reads them)
 os.environ.setdefault("HA_URL",     "http://test-ha:8123")
-os.environ.setdefault("OLLAMA_URL", "http://test-ollama:11434")
+os.environ.setdefault("LLM_URL", "http://test-llm:11434")
 os.environ.setdefault("HA_TOKEN",   "test-token")
 os.environ.setdefault("MODEL",      "test-model")
 
 from fastapi.testclient import TestClient
-from pipeline.server import app, _resolve_ollama_url
+from pipeline.server import app, _resolve_llm_url
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -32,10 +32,10 @@ def test_health_returns_ok():
 
 # ── /health/deep ──────────────────────────────────────────────────────────────
 
-def _patch_probes(*, ha_ok: bool, ollama_ok: bool):
+def _patch_probes(*, ha_ok: bool, llm_ok: bool):
     """Patch httpx.AsyncClient so /health/deep's two probes succeed or fail per-URL."""
     async def _get(url, headers=None):
-        ok = ha_ok if "/api/version" not in url else ollama_ok
+        ok = ha_ok if "/api/version" not in url else llm_ok
         if not ok:
             raise Exception("unreachable")
         resp = MagicMock()
@@ -51,19 +51,19 @@ def _patch_probes(*, ha_ok: bool, ollama_ok: bool):
 
 def test_health_deep_returns_expected_shape():
     """GET /health/deep must return status and per-component health."""
-    with _patch_probes(ha_ok=False, ollama_ok=False):
+    with _patch_probes(ha_ok=False, llm_ok=False):
         r = _client().get("/health/deep")
 
     body = r.json()
     assert body["status"] in ("ok", "degraded", "down")
     assert "components" in body
-    for key in ("ha", "ollama"):
+    for key in ("ha", "llm"):
         assert key in body["components"]
         assert body["components"][key]["status"] in ("ok", "error")
 
 
 def test_health_deep_returns_200_when_all_ok():
-    with _patch_probes(ha_ok=True, ollama_ok=True):
+    with _patch_probes(ha_ok=True, llm_ok=True):
         r = _client().get("/health/deep")
     assert r.status_code == 200
     assert r.json()["status"] == "ok"
@@ -71,25 +71,25 @@ def test_health_deep_returns_200_when_all_ok():
 
 def test_health_deep_returns_503_when_down():
     """A 20-day outage stayed green because the verdict was body-only — curl -sf must fail."""
-    with _patch_probes(ha_ok=False, ollama_ok=False):
+    with _patch_probes(ha_ok=False, llm_ok=False):
         r = _client().get("/health/deep")
     assert r.status_code == 503
     assert r.json()["status"] == "down"
 
 
 def test_health_deep_returns_503_when_degraded():
-    with _patch_probes(ha_ok=True, ollama_ok=False):
+    with _patch_probes(ha_ok=True, llm_ok=False):
         r = _client().get("/health/deep")
     assert r.status_code == 503
     body = r.json()
     assert body["status"] == "degraded"
     assert body["components"]["ha"]["status"] == "ok"
-    assert body["components"]["ollama"]["status"] == "error"
+    assert body["components"]["llm"]["status"] == "error"
 
 
 def test_health_stays_unconditional_liveness():
     """/health must not gain dependency probing — it is the liveness probe."""
-    with _patch_probes(ha_ok=False, ollama_ok=False):
+    with _patch_probes(ha_ok=False, llm_ok=False):
         r = _client().get("/health")
     assert r.status_code == 200
     assert r.json() == {"status": "ok"}
@@ -276,10 +276,10 @@ def test_health_never_requires_api_key(monkeypatch):
 # ── Startup warmup ────────────────────────────────────────────────────────────
 
 def test_warmup_uses_configured_num_ctx(monkeypatch):
-    """Ollama keys a resident model on num_ctx, so a hardcoded warmup context
+    """LLM keys a resident model on num_ctx, so a hardcoded warmup context
     loads a second instance and the first real command pays the load cost."""
-    from pipeline.server import _ollama
-    monkeypatch.setattr(_ollama, "_num_ctx", 65536, raising=False)
+    from pipeline.server import _llm
+    monkeypatch.setattr(_llm, "_num_ctx", 65536, raising=False)
 
     sent: dict = {}
 
@@ -307,16 +307,16 @@ def test_warmup_uses_configured_num_ctx(monkeypatch):
 
 # ── VRAM proxy URL routing ────────────────────────────────────────────────────
 
-def test_resolve_ollama_url_via_vram_proxy():
-    assert _resolve_ollama_url("http://vram:8890", "http://ollama:11434") == "http://vram:8890/llm"
+def test_resolve_llm_url_via_vram_proxy():
+    assert _resolve_llm_url("http://vram:8890", "http://llm:11434") == "http://vram:8890/llm"
 
 
-def test_resolve_ollama_url_direct():
-    assert _resolve_ollama_url("", "http://ollama:11434") == "http://ollama:11434"
+def test_resolve_llm_url_direct():
+    assert _resolve_llm_url("", "http://llm:11434") == "http://llm:11434"
 
 
-def test_resolve_ollama_url_vram_with_trailing_slash():
-    assert _resolve_ollama_url("http://vram:8890/", "http://ollama:11434") == "http://vram:8890/llm"
+def test_resolve_llm_url_vram_with_trailing_slash():
+    assert _resolve_llm_url("http://vram:8890/", "http://llm:11434") == "http://vram:8890/llm"
 
 
 # ── Structural checks ─────────────────────────────────────────────────────────
@@ -329,13 +329,13 @@ def test_dockerfile_uses_curl_healthcheck():
 
 
 def test_test_pipeline_has_no_local_fixtures():
-    """test_pipeline.py must not redefine ha() or ollama() — conftest.py owns them."""
+    """test_pipeline.py must not redefine ha() or llm() — conftest.py owns them."""
     src = pathlib.Path("tests/test_pipeline.py").read_text()
-    # Check for @pytest.fixture decorator on ha() or ollama() functions (any form)
+    # Check for @pytest.fixture decorator on ha() or llm() functions (any form)
     assert "def ha(" not in src or "@pytest.fixture" not in src.split("def ha(")[0].split("\n")[-2], \
         "ha() fixture redefined in test_pipeline.py — remove it, conftest.py owns it"
-    assert "def ollama(" not in src or "@pytest.fixture" not in src.split("def ollama(")[0].split("\n")[-2], \
-        "ollama() fixture redefined in test_pipeline.py — remove it, conftest.py owns it"
+    assert "def llm(" not in src or "@pytest.fixture" not in src.split("def llm(")[0].split("\n")[-2], \
+        "llm() fixture redefined in test_pipeline.py — remove it, conftest.py owns it"
 
 
 def test_test_agents_has_no_hardcoded_entity_ids():

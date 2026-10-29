@@ -37,12 +37,12 @@ def _ma():
 async def test_a_retry_that_finds_nothing_to_play_says_so(planned):
     """Final review 2026-10-13: an empty or ignore retry was executed anyway,
     and execute() answers an empty plan with "Done." -- with nothing playing."""
-    ollama = MagicMock()
-    ollama.chat = AsyncMock(return_value=json.dumps(planned))
+    llm = MagicMock()
+    llm.chat = AsyncMock(return_value=json.dumps(planned))
     with patch.object(runner, "route", AsyncMock(return_value=_GATE_PLAY)), \
          patch.object(runner, "execute",
                       AsyncMock(return_value=MUSIC_NOT_FOUND)) as ex:
-        out = await runner.run_pipeline("play blinding lites", _ha(), ollama,
+        out = await runner.run_pipeline("play blinding lites", _ha(), llm,
                                         jev=MagicMock(), ma=_ma())
     assert out == "Sorry, I couldn't find that."
     ex.assert_awaited_once()

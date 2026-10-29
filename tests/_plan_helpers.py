@@ -13,6 +13,6 @@ def plan_view(plan: Plan) -> dict:
     }
 
 
-async def execute_legacy(intent, steps, ha, ollama, ok_response="", **kwargs) -> str:
+async def execute_legacy(intent, steps, ha, llm, ok_response="", **kwargs) -> str:
     plan = _to_plan({"intent": intent, "steps": steps, "ok_response": ok_response})
-    return await execute(plan, ha, ollama, **kwargs)
+    return await execute(plan, ha, llm, **kwargs)

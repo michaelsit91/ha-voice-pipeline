@@ -56,10 +56,10 @@ def test_planner_user_message_is_only_the_transcript():
     import asyncio, json
     from unittest.mock import AsyncMock, MagicMock
     from pipeline.agents import planner
-    ollama = MagicMock()
-    ollama.chat = AsyncMock(return_value=json.dumps({"intent": "ignore", "steps": [], "ok_response": ""}))
+    llm = MagicMock()
+    llm.chat = AsyncMock(return_value=json.dumps({"intent": "ignore", "steps": [], "ok_response": ""}))
     entities = [{"entity_id": "light.a", "name": "A", "state": "on"}]
-    asyncio.run(planner._plan_dict("turn on a", entities, [], ollama))
-    kwargs = ollama.chat.await_args.kwargs
+    asyncio.run(planner._plan_dict("turn on a", entities, [], llm))
+    kwargs = llm.chat.await_args.kwargs
     assert kwargs["user"] == "Transcript: turn on a"
     assert "light.a,A," in kwargs["system"]

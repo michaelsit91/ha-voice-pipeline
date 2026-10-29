@@ -45,7 +45,7 @@ def _ha(entities=(OFFICE,)):
     return ha
 
 
-def _ollama(planned: dict):
+def _llm(planned: dict):
     o = MagicMock()
     o.chat = AsyncMock(return_value=json.dumps(planned))
     return o
@@ -76,7 +76,7 @@ async def test_a_gate_action_reports_its_service_and_no_defer(outcomes):
 async def test_a_deferral_records_the_router_reason(outcomes):
     jev = _Scripted(intent=("yes", {"yes": 40.0, "no": 55.0}))
     planned = {"intent": "ignore", "steps": []}
-    await run_pipeline("hello", _ha(), _ollama(planned), jev=jev)
+    await run_pipeline("hello", _ha(), _llm(planned), jev=jev)
     got = _parse(outcomes)
     assert got["defer"] == "low_cmd_40pct"
     assert (got["source"], got["intent"]) == ("planner", "ignore")
@@ -85,7 +85,7 @@ async def test_a_deferral_records_the_router_reason(outcomes):
 @pytest.mark.asyncio
 async def test_no_gate_client_is_a_named_deferral(outcomes):
     planned = {"intent": "ignore", "steps": []}
-    await run_pipeline("hello", _ha(), _ollama(planned), jev=None)
+    await run_pipeline("hello", _ha(), _llm(planned), jev=None)
     assert _parse(outcomes)["defer"] == "no_gate_client"
 
 

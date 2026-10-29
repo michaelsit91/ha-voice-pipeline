@@ -34,20 +34,20 @@ async def test_gate_execute_failure_is_informative():
     round-trip — the gate already decided what to do."""
     ha = _ha()
     ha.call_service = AsyncMock(side_effect=Exception("boom"))
-    ollama = MagicMock(); ollama.chat = AsyncMock()
+    llm = MagicMock(); llm.chat = AsyncMock()
     with _gate("turn_on"):
-        resp = await runner.run_pipeline("turn on the kitchen light", ha, ollama,
+        resp = await runner.run_pipeline("turn on the kitchen light", ha, llm,
                                          jev=MagicMock())
     assert "Sorry" in resp
-    ollama.chat.assert_not_awaited()
+    llm.chat.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_query_unavailable_speaks_not_responding():
     ha = _ha(state="unavailable")
-    ollama = MagicMock(); ollama.chat = AsyncMock()
+    llm = MagicMock(); llm.chat = AsyncMock()
     with _gate("get_state"):
-        resp = await runner.run_pipeline("is the kitchen light on", ha, ollama,
+        resp = await runner.run_pipeline("is the kitchen light on", ha, llm,
                                          jev=MagicMock())
     assert "isn't responding" in resp
     assert "unavailable" not in resp
@@ -59,8 +59,8 @@ async def test_partial_failure_prompt_uses_friendly_names():
         {"domain": "light", "service": "turn_on", "entity_id": "light.living_room_3_gang_1_left_3"},
         {"domain": "light", "service": "turn_on", "entity_id": "light.kitchen"},
     ]
-    ollama = MagicMock()
-    ollama.chat = AsyncMock(return_value="Partial done.")
+    llm = MagicMock()
+    llm.chat = AsyncMock(return_value="Partial done.")
     results = [
         {"entity_id": "light.living_room_3_gang_1_left_3", "outcome": "success"},
         {"entity_id": "light.kitchen", "outcome": "failed", "error": "timeout"},
@@ -68,9 +68,9 @@ async def test_partial_failure_prompt_uses_friendly_names():
     names = {"light.living_room_3_gang_1_left_3": "Living Room Middle Ceiling Light",
              "light.kitchen": "Kitchen Light"}
     with patch.object(executor, "_run_step", new=AsyncMock(side_effect=results)):
-        await execute_legacy(intent="action", steps=steps, ha=MagicMock(), ollama=ollama,
+        await execute_legacy(intent="action", steps=steps, ha=MagicMock(), llm=llm,
                       ok_response="ok", entity_names=names)
-    prompt = ollama.chat.await_args.kwargs["user"]
+    prompt = llm.chat.await_args.kwargs["user"]
     assert "Living Room Middle Ceiling Light" in prompt
     assert "light.living_room_3_gang_1_left_3" not in prompt
 
@@ -88,7 +88,7 @@ async def test_single_step_action_success_is_terse():
     steps = [{"domain": "light", "service": "turn_on", "entity_id": "light.a"}]
     with _step_results([{"entity_id": "light.a", "outcome": "success"}]):
         text = await execute_legacy(intent="action", steps=steps, ha=MagicMock(),
-                             ollama=MagicMock(), ok_response="The office light is now on.")
+                             llm=MagicMock(), ok_response="The office light is now on.")
     assert text == "Done."
 
 
@@ -99,7 +99,7 @@ async def test_multi_step_success_keeps_informative_sentence():
     with _step_results([{"entity_id": "light.a", "outcome": "success"},
                         {"entity_id": "fan.b", "outcome": "success"}]):
         text = await execute_legacy(intent="action", steps=steps, ha=MagicMock(),
-                             ollama=MagicMock(), ok_response="Lights and fan are off.")
+                             llm=MagicMock(), ok_response="Lights and fan are off.")
     assert "lights and fan are off" in text.lower()
 
 
@@ -108,7 +108,7 @@ async def test_already_case_stays_informative():
     steps = [{"domain": "light", "service": "turn_on", "entity_id": "light.a"}]
     with _step_results([{"entity_id": "light.a", "outcome": "already",
                          "state_before": "on", "state_after": "on"}]):
-        text = await execute_legacy(intent="action", steps=steps, ha=MagicMock(), ollama=MagicMock(),
+        text = await execute_legacy(intent="action", steps=steps, ha=MagicMock(), llm=MagicMock(),
                              ok_response="The light is now on.",
                              entity_names={"light.a": "Office Light"})
     assert text == "The Office Light is already on."
@@ -122,7 +122,7 @@ async def test_already_without_a_readable_state_still_says_already():
     with _step_results([{"entity_id": "kitchen", "outcome": "already"},
                         {"entity_id": ["fan.a", "fan.b"], "outcome": "already"}]):
         text = await execute_legacy(intent="action", steps=steps, ha=MagicMock(),
-                                    ollama=MagicMock(), ok_response="Kitchen and fans are off.")
+                                    llm=MagicMock(), ok_response="Kitchen and fans are off.")
     assert text == "That's already done."
 
 
@@ -134,7 +134,7 @@ async def test_query_reaching_the_executor_speaks_state_not_done():
     resp = await execute_legacy(intent="query",
                          steps=[{"domain": "light", "service": "get_state",
                                  "entity_id": "light.kitchen"}],
-                         ha=ha, ollama=MagicMock(),
+                         ha=ha, llm=MagicMock(),
                          entity_names={"light.kitchen": "Kitchen Light"})
     assert resp == "The Kitchen Light is on."
 
@@ -147,7 +147,7 @@ async def test_query_intent_never_actuates():
     resp = await execute_legacy(intent="query",
                          steps=[{"domain": "light", "service": "toggle",
                                  "entity_id": "light.kitchen"}],
-                         ha=ha, ollama=MagicMock())
+                         ha=ha, llm=MagicMock())
     ha.call_service.assert_not_awaited()
     assert resp != "Done."
 

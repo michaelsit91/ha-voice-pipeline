@@ -23,7 +23,7 @@ def _ha():
     return ha
 
 
-def _ollama(planned: dict):
+def _llm(planned: dict):
     o = MagicMock()
     o.chat = AsyncMock(return_value=json.dumps(planned))
     return o
@@ -96,7 +96,7 @@ async def test_strict_mode_does_not_execute_a_planner_action(monkeypatch):
     monkeypatch.setattr(runner, "ACTION_AUTHORITY", "gate")
     with patch("pipeline.runner.execute", AsyncMock(return_value="")) as ex:
         out = await run_pipeline("lights off and play jazz", _ha(),
-                                 _ollama(_PLANNER_TURN_OFF), jev=None)
+                                 _llm(_PLANNER_TURN_OFF), jev=None)
     ex.assert_not_awaited()
     assert out == runner.BLOCKED_REPLY
 
@@ -105,7 +105,7 @@ async def test_strict_mode_does_not_execute_a_planner_action(monkeypatch):
 async def test_default_mode_still_executes_a_planner_action():
     with patch("pipeline.runner.execute", AsyncMock(return_value="")) as ex:
         await run_pipeline("lights off and play jazz", _ha(),
-                           _ollama(_PLANNER_TURN_OFF), jev=None)
+                           _llm(_PLANNER_TURN_OFF), jev=None)
     ex.assert_awaited_once()
 
 
@@ -113,5 +113,5 @@ async def test_default_mode_still_executes_a_planner_action():
 async def test_strict_mode_keeps_background_speech_silent(monkeypatch):
     monkeypatch.setattr(runner, "ACTION_AUTHORITY", "gate")
     out = await run_pipeline("hello", _ha(),
-                             _ollama({"intent": "ignore", "steps": []}), jev=None)
+                             _llm({"intent": "ignore", "steps": []}), jev=None)
     assert out == ""

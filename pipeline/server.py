@@ -4,7 +4,7 @@ from datetime import datetime, timezone, timedelta
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pipeline.ha_client import HAClient
-from pipeline.ollama_client import OllamaClient
+from pipeline.llm_client import LLMClient
 from pipeline.music_assistant_client import MusicAssistantClient
 from pipeline.runner import run_pipeline
 from pipeline.spotify_search import SpotifySearch
@@ -25,16 +25,16 @@ log.addHandler(_handler)
 log.propagate = False
 
 
-# vram-manager mounts its inference proxy here; it serves the Ollama-shaped API
+# vram-manager mounts its inference proxy here; it serves the LLM-shaped API
 # (/api/chat, /api/version, /api/ps) backed by llama.cpp.
 _VRAM_PROXY_PATH = "/llm"
 
 
-def _resolve_ollama_url(vram_manager_url: str, ollama_url: str) -> str:
+def _resolve_llm_url(vram_manager_url: str, llm_url: str) -> str:
     """Return the effective inference URL: proxy path when VRAM_MANAGER_URL is set."""
     if vram_manager_url:
         return f"{vram_manager_url.rstrip('/')}{_VRAM_PROXY_PATH}"
-    return ollama_url
+    return llm_url
 
 
 _ha = HAClient(
@@ -42,11 +42,11 @@ _ha = HAClient(
     os.getenv("HA_TOKEN", ""),
 )
 _VRAM_MANAGER_URL = os.environ.get("VRAM_MANAGER_URL", "").rstrip("/")
-_EFFECTIVE_OLLAMA_URL = _resolve_ollama_url(
-    _VRAM_MANAGER_URL, os.environ.get("OLLAMA_URL", "")
+_EFFECTIVE_LLM_URL = _resolve_llm_url(
+    _VRAM_MANAGER_URL, os.environ.get("LLM_URL", "")
 )
-_ollama = OllamaClient(
-    _EFFECTIVE_OLLAMA_URL,
+_llm = LLMClient(
+    _EFFECTIVE_LLM_URL,
     os.getenv("MODEL", "default"),
 )
 _ma = MusicAssistantClient(
@@ -61,7 +61,7 @@ _spotify_search = SpotifySearch(_ma)
 
 # OpenJev gate: logprob calls via VRAM manager proxy (OpenAI /v1/ format)
 _JEV_LLM_URL = os.getenv("JEV_LLM_URL",
-    f"{_VRAM_MANAGER_URL}{_VRAM_PROXY_PATH}" if _VRAM_MANAGER_URL else os.environ.get("OLLAMA_URL", ""))
+    f"{_VRAM_MANAGER_URL}{_VRAM_PROXY_PATH}" if _VRAM_MANAGER_URL else os.environ.get("LLM_URL", ""))
 _JEV_MODEL   = os.getenv("JEV_MODEL", "qwen3.5-4b")
 _JEV_TOKEN   = os.getenv("VRAM_MANAGER_TOKEN", "")
 _jev = LogitClient(_JEV_LLM_URL, _JEV_MODEL, _JEV_TOKEN)
@@ -75,17 +75,17 @@ async def _lifespan(app: FastAPI):
     so no periodic keepalive needed — wyoming-voice fires AudioStart warmup per command."""
     if not os.getenv("HA_URL"):
         raise RuntimeError("HA_URL environment variable is required")
-    if not os.getenv("OLLAMA_URL"):
-        raise RuntimeError("OLLAMA_URL environment variable is required")
+    if not os.getenv("LLM_URL"):
+        raise RuntimeError("LLM_URL environment variable is required")
     import httpx
     try:
         async with httpx.AsyncClient(timeout=30) as c:
-            await c.post(f"{_ollama.url}/api/chat",
-                         json={"model": _ollama.model, "messages": [], "keep_alive": -1,
-                               # Ollama keys a resident model on its context size, so warming
+            await c.post(f"{_llm.url}/api/chat",
+                         json={"model": _llm.model, "messages": [], "keep_alive": -1,
+                               # LLM keys a resident model on its context size, so warming
                                # at any other num_ctx loads a second instance and the first
                                # real command pays the load cost anyway.
-                               "options": {"num_ctx": _ollama._num_ctx}})
+                               "options": {"num_ctx": _llm._num_ctx}})
     except Exception:
         pass
     # Discover satellite → MA player map
@@ -97,7 +97,7 @@ async def _lifespan(app: FastAPI):
     yield
     # Graceful shutdown: close pooled HTTP clients
     await _ha.close()
-    await _ollama.close()
+    await _llm.close()
     await _ma.close()
     await _jev.close()
 
@@ -128,7 +128,7 @@ async def health():
 
 @app.get("/health/deep")
 async def health_deep():
-    """Probe HA and Ollama reachability.
+    """Probe HA and LLM reachability.
 
     Returns 503 on degraded/down so `curl -sf` — and therefore the container
     healthcheck — fails on it. A body-only verdict let a 20-day dependency
@@ -147,7 +147,7 @@ async def health_deep():
 
     await asyncio.gather(
         _probe("ha",     f"{_ha._url}/api/",  _ha._hdrs),
-        _probe("ollama", f"{_ollama.url}/api/version"),
+        _probe("llm", f"{_llm.url}/api/version"),
     )
 
     all_ok   = all(v["status"] == "ok"    for v in results.values())
@@ -218,7 +218,7 @@ async def chat_completions(request: Request):
     satellite = request.query_params.get("satellite")
     try:
         text = await run_pipeline(
-            transcript, _ha, _ollama, _jev,
+            transcript, _ha, _llm, _jev,
             ma=_ma, satellite=satellite,
             spotify_search=_spotify_search,
         )

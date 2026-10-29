@@ -36,11 +36,11 @@ import json
 from unittest.mock import AsyncMock, MagicMock
 
 
-def _make_ollama_returning(json_obj):
-    """Return a mock OllamaClient whose .chat() resolves to the given JSON string."""
-    ollama = MagicMock()
-    ollama.chat = AsyncMock(return_value=json.dumps(json_obj))
-    return ollama
+def _make_llm_returning(json_obj):
+    """Return a mock LLMClient whose .chat() resolves to the given JSON string."""
+    llm = MagicMock()
+    llm.chat = AsyncMock(return_value=json.dumps(json_obj))
+    return llm
 
 
 _MUSIC_ENTITY = {
@@ -79,8 +79,8 @@ _MEDIA_PAUSE_PLAN = {
 @pytest.mark.asyncio
 async def test_planner_stop_music_emits_media_stop():
     from pipeline.agents.planner import plan
-    ollama = _make_ollama_returning(_MEDIA_STOP_PLAN)
-    result = plan_view(await plan("stop the music", [_MUSIC_ENTITY], [], ollama))
+    llm = _make_llm_returning(_MEDIA_STOP_PLAN)
+    result = plan_view(await plan("stop the music", [_MUSIC_ENTITY], [], llm))
     steps = result["steps"]
     assert len(steps) == 1
     assert steps[0]["domain"] == "media_player"
@@ -91,8 +91,8 @@ async def test_planner_stop_music_emits_media_stop():
 @pytest.mark.asyncio
 async def test_planner_pause_emits_media_pause():
     from pipeline.agents.planner import plan
-    ollama = _make_ollama_returning(_MEDIA_PAUSE_PLAN)
-    result = plan_view(await plan("pause", [_MUSIC_ENTITY], [], ollama))
+    llm = _make_llm_returning(_MEDIA_PAUSE_PLAN)
+    result = plan_view(await plan("pause", [_MUSIC_ENTITY], [], llm))
     steps = result["steps"]
     assert len(steps) == 1
     assert steps[0]["domain"] == "media_player"
@@ -141,12 +141,12 @@ def _plan_with_service(service: str):
 @pytest.mark.asyncio
 async def test_runner_injects_ma_player_into_media_stop():
     ha = _make_ha_runner()
-    ollama = _make_ollama_returning(_plan_with_service("media_stop"))
+    llm = _make_llm_returning(_plan_with_service("media_stop"))
     ma = _make_ma_runner("media_player.respeaker_lite_media_player_2")
 
     with patch("pipeline.runner.execute") as mock_exec:
         mock_exec.return_value = "Music stopped."
-        await run_pipeline("stop the music", ha, ollama, ma=ma, satellite="respeaker_lite")
+        await run_pipeline("stop the music", ha, llm, ma=ma, satellite="respeaker_lite")
 
     called_steps = plan_view(mock_exec.call_args.args[0])["steps"]
     assert called_steps[0]["entity_id"] == "media_player.respeaker_lite_media_player_2"
@@ -155,12 +155,12 @@ async def test_runner_injects_ma_player_into_media_stop():
 @pytest.mark.asyncio
 async def test_runner_injects_ma_player_into_media_pause():
     ha = _make_ha_runner()
-    ollama = _make_ollama_returning(_plan_with_service("media_pause"))
+    llm = _make_llm_returning(_plan_with_service("media_pause"))
     ma = _make_ma_runner("media_player.respeaker_lite_media_player_2")
 
     with patch("pipeline.runner.execute") as mock_exec:
         mock_exec.return_value = "Paused."
-        await run_pipeline("pause", ha, ollama, ma=ma, satellite="respeaker_lite")
+        await run_pipeline("pause", ha, llm, ma=ma, satellite="respeaker_lite")
 
     called_steps = plan_view(mock_exec.call_args.args[0])["steps"]
     assert called_steps[0]["entity_id"] == "media_player.respeaker_lite_media_player_2"
@@ -179,12 +179,12 @@ async def test_runner_does_not_inject_unrelated_media_player_steps():
         "steps": [{"domain": "media_player", "service": "turn_on", "entity_id": "media_player.tv"}],
         "ok_response": "TV on.", "already_response": "", "fail_response": "Sorry.",
     }
-    ollama = _make_ollama_returning(plan_result)
+    llm = _make_llm_returning(plan_result)
     ma = _make_ma_runner("media_player.respeaker_lite_media_player_2")
 
     with patch("pipeline.runner.execute") as mock_exec:
         mock_exec.return_value = "TV on."
-        await run_pipeline("turn on the TV", ha, ollama, ma=ma, satellite="respeaker_lite")
+        await run_pipeline("turn on the TV", ha, llm, ma=ma, satellite="respeaker_lite")
 
     called_steps = plan_view(mock_exec.call_args.args[0])["steps"]
     assert called_steps[0]["entity_id"] == "media_player.tv"
@@ -230,8 +230,8 @@ _VOLUME_SET_PLAN = {
 @pytest.mark.asyncio
 async def test_planner_volume_up_emits_correct_step():
     from pipeline.agents.planner import plan
-    ollama = _make_ollama_returning(_VOLUME_UP_PLAN)
-    result = plan_view(await plan("louder", [_MUSIC_ENTITY], [], ollama))
+    llm = _make_llm_returning(_VOLUME_UP_PLAN)
+    result = plan_view(await plan("louder", [_MUSIC_ENTITY], [], llm))
     step = result["steps"][0]
     assert step["domain"] == "media_player"
     assert step["service"] == "volume_up"
@@ -241,8 +241,8 @@ async def test_planner_volume_up_emits_correct_step():
 @pytest.mark.asyncio
 async def test_planner_volume_down_emits_correct_step():
     from pipeline.agents.planner import plan
-    ollama = _make_ollama_returning(_VOLUME_DOWN_PLAN)
-    result = plan_view(await plan("volume down", [_MUSIC_ENTITY], [], ollama))
+    llm = _make_llm_returning(_VOLUME_DOWN_PLAN)
+    result = plan_view(await plan("volume down", [_MUSIC_ENTITY], [], llm))
     step = result["steps"][0]
     assert step["domain"] == "media_player"
     assert step["service"] == "volume_down"
@@ -251,8 +251,8 @@ async def test_planner_volume_down_emits_correct_step():
 @pytest.mark.asyncio
 async def test_planner_volume_set_carries_volume_level():
     from pipeline.agents.planner import plan
-    ollama = _make_ollama_returning(_VOLUME_SET_PLAN)
-    result = plan_view(await plan("set volume to 40 percent", [_MUSIC_ENTITY], [], ollama))
+    llm = _make_llm_returning(_VOLUME_SET_PLAN)
+    result = plan_view(await plan("set volume to 40 percent", [_MUSIC_ENTITY], [], llm))
     step = result["steps"][0]
     assert step["service"] == "volume_set"
     assert abs(step["volume_level"] - 0.4) < 0.001
@@ -262,12 +262,12 @@ async def test_planner_volume_set_carries_volume_level():
 async def test_runner_injects_ma_player_into_volume_up():
     """volume_up step gets the satellite MA player injected just like stop/pause."""
     ha = _make_ha_runner()
-    ollama = _make_ollama_returning(_plan_with_service("volume_up"))
+    llm = _make_llm_returning(_plan_with_service("volume_up"))
     ma = _make_ma_runner("media_player.respeaker_lite_media_player_2")
 
     with patch("pipeline.runner.execute") as mock_exec:
         mock_exec.return_value = "Volume up."
-        await run_pipeline("louder", ha, ollama, ma=ma, satellite="respeaker_lite")
+        await run_pipeline("louder", ha, llm, ma=ma, satellite="respeaker_lite")
 
     called_steps = plan_view(mock_exec.call_args.args[0])["steps"]
     assert called_steps[0]["entity_id"] == "media_player.respeaker_lite_media_player_2"
@@ -276,12 +276,12 @@ async def test_runner_injects_ma_player_into_volume_up():
 @pytest.mark.asyncio
 async def test_runner_injects_ma_player_into_volume_down():
     ha = _make_ha_runner()
-    ollama = _make_ollama_returning(_plan_with_service("volume_down"))
+    llm = _make_llm_returning(_plan_with_service("volume_down"))
     ma = _make_ma_runner("media_player.respeaker_lite_media_player_2")
 
     with patch("pipeline.runner.execute") as mock_exec:
         mock_exec.return_value = "Volume down."
-        await run_pipeline("quieter", ha, ollama, ma=ma, satellite="respeaker_lite")
+        await run_pipeline("quieter", ha, llm, ma=ma, satellite="respeaker_lite")
 
     called_steps = plan_view(mock_exec.call_args.args[0])["steps"]
     assert called_steps[0]["entity_id"] == "media_player.respeaker_lite_media_player_2"

@@ -2,16 +2,16 @@ import asyncio, os, pytest
 from pathlib import Path
 from dotenv import load_dotenv
 from pipeline.ha_client import HAClient
-from pipeline.ollama_client import OllamaClient
+from pipeline.llm_client import LLMClient
 from tests._cleanup import snapshot_states, restore_states
 
-# Load config.env (project root) so HA_URL/OLLAMA_URL/HA_TOKEN are available
+# Load config.env (project root) so HA_URL/LLM_URL/HA_TOKEN are available
 # to integration tests. override=False means explicit env vars (e.g. CI) win.
 load_dotenv(Path(__file__).parent.parent / "config.env", override=False)
 
 HA_URL     = os.getenv("HA_URL",     "http://homeassistant.local:8123")
 HA_TOKEN   = os.getenv("HA_TOKEN",   "")
-OLLAMA_URL = os.getenv("OLLAMA_URL", "http://homeassistant.local:11434")
+LLM_URL = os.getenv("LLM_URL", "http://homeassistant.local:11434")
 MODEL      = os.getenv("MODEL",      "default")
 
 
@@ -21,8 +21,8 @@ def ha():
 
 
 @pytest.fixture(scope="session")
-def ollama():
-    return OllamaClient(OLLAMA_URL, MODEL)
+def llm():
+    return LLMClient(LLM_URL, MODEL)
 
 
 @pytest.fixture(scope="session", autouse=True)

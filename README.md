@@ -1,10 +1,10 @@
 # ha-voice-pipeline
 
-A local voice assistant pipeline for [Home Assistant](https://www.home-assistant.io/) that replaces the default conversation agent with a fast, LLM-driven intent planner backed by [Ollama](https://ollama.ai/).
+A local voice assistant pipeline for [Home Assistant](https://www.home-assistant.io/) that replaces the default conversation agent with a fast, LLM-driven intent planner backed by a local LLM (vram-manager proxy).
 
 Say *"turn on the kitchen light"* and the pipeline:
 1. Queries HA for relevant devices and areas
-2. Sends the transcript + device list to a local Ollama model
+2. Sends the transcript + device list to a local LLM model
 3. Parses the structured JSON response (intent, target entities, confirmation phrase)
 4. Executes the HA service calls in parallel
 5. Returns spoken text → Piper TTS → speaker — **or returns nothing at all**, which is
@@ -24,7 +24,7 @@ Optional integration:
 | Dependency | Purpose |
 |---|---|
 | Home Assistant | Smart home controller |
-| Ollama (local) | LLM for intent parsing — any model that follows JSON schema |
+| LLM (local) | LLM for intent parsing — any model that follows JSON schema |
 | Docker / Docker Compose | Container runtime |
 | Music Assistant *(optional)* | Music playback integration |
 
@@ -43,8 +43,8 @@ Edit `config.env` with your values:
 ```env
 HA_URL=http://homeassistant.local:8123
 HA_TOKEN=your_ha_long_lived_access_token
-OLLAMA_URL=http://homeassistant.local:11434
-MODEL=your_ollama_model_name
+LLM_URL=http://homeassistant.local:11434
+MODEL=your_llm_model_name
 ```
 
 See `config.env.example` for all available options.
@@ -151,7 +151,7 @@ described below.
 
 ### Hesitation / cancellation
 
-Before any Home Assistant or Ollama call, `run_pipeline` tests the transcript against
+Before any Home Assistant or LLM call, `run_pipeline` tests the transcript against
 `_HESITATION_PATTERNS` in `pipeline/agents/planner.py` — `hold on`, `wait`, `never mind`,
 `forget it`, `cancel`, `abort`, `actually`, `scratch that`, `hang on`, plus Chinese
 equivalents (`等一下`, `算了`, `取消`, …). A match short-circuits immediately and returns
@@ -248,7 +248,7 @@ Once scope is known, the area question separates cleanly (`kitchen` 99.9%,
 ### Planner retry
 
 `plan()` runs at most two passes, both with thinking off and the same
-`OLLAMA_NUM_PREDICT` (1024) budget. Pass 2 runs only if pass 1 either failed to parse
+`LLM_NUM_PREDICT` (1024) budget. Pass 2 runs only if pass 1 either failed to parse
 as JSON, or parsed but produced no actionable steps after entity validation, and
 re-sends the prompt with an explicit "Reply with ONLY the JSON object" instruction.
 Pass 2 used to think; that was measured at 17-65 s and up to 6,420 tokens on a voice
@@ -293,7 +293,7 @@ Unit tests (no HA required):
 pytest tests/test_router.py tests/test_slots.py tests/test_decisions.py tests/test_music_executor.py tests/test_music_control.py -v
 ```
 
-Integration tests (require live HA + Ollama — set env vars first):
+Integration tests (require live HA + LLM — set env vars first):
 
 ```bash
 export $(grep -v '^#' config.env | xargs)
@@ -320,7 +320,7 @@ Voice satellite
 Home Assistant  ──▶  /v1/chat/completions
                            │
                      runner.py
-                      ├─ planner (Ollama LLM) ──▶ JSON intent
+                      ├─ planner (LLM LLM) ──▶ JSON intent
                       ├─ executor ──▶ HA service calls
                       └─ [music] ──▶ Music Assistant search + play
                            │

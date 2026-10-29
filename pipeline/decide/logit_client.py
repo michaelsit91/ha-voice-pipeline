@@ -22,7 +22,7 @@ from pipeline._http import PooledClient
 # gate is an unidentified caller -- which does keep voice semantics today by
 # default, but by accident rather than declaration, and never shows up in
 # monitor.note_consumer().
-_CONSUMER_NAME = os.getenv("OLLAMA_CONSUMER", "ha-voice-pipeline")
+_CONSUMER_NAME = os.getenv("LLM_CONSUMER", "ha-voice-pipeline")
 
 # Every answer token any decision reads a probability for. Asserted at import
 # via the test suite; see SemIf's _slot_ids contract.

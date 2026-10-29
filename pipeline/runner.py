@@ -1,7 +1,7 @@
 import asyncio, json, logging, os, re, time
 from dataclasses import asdict, dataclass, field, replace
 from pipeline.ha_client import HAClient
-from pipeline.ollama_client import OllamaClient
+from pipeline.llm_client import LLMClient
 from pipeline.agents.executor import MUSIC_NOT_FOUND, execute, _speak_states
 from pipeline.agents.planner import plan as plan_with_llm
 from pipeline.decide import slots
@@ -106,7 +106,7 @@ def _filter_entities(entities: list[dict], transcript: str) -> list[dict]:
 async def run_pipeline(
     transcript: str,
     ha: HAClient,
-    ollama: OllamaClient,
+    llm: LLMClient,
     jev=None,
     ma=None,
     satellite: str | None = None,
@@ -115,13 +115,13 @@ async def run_pipeline(
     outcome = _Outcome()
     started = time.monotonic()
     try:
-        return await _run(transcript, ha, ollama, jev, ma, satellite,
+        return await _run(transcript, ha, llm, jev, ma, satellite,
                           spotify_search, outcome)
     finally:
         log.info(outcome.line(round((time.monotonic() - started) * 1000)))
 
 
-async def _run(transcript: str, ha: HAClient, ollama: OllamaClient, jev, ma,
+async def _run(transcript: str, ha: HAClient, llm: LLMClient, jev, ma,
                satellite: str | None, spotify_search, outcome: _Outcome) -> str:
     entities, areas = await asyncio.gather(ha.get_entities(), ha.get_areas())
     # `filtered` is the shortlist the entity decision chooses from; the unfiltered
@@ -147,7 +147,7 @@ async def _run(transcript: str, ha: HAClient, ollama: OllamaClient, jev, ma,
         log.info("ROUTE | deferring to planner: %s", decided.reason)
         outcome.defer = decided.reason
         plan = _inject_ma_player(
-            await plan_with_llm(transcript, entities, areas, ollama),
+            await plan_with_llm(transcript, entities, areas, llm),
             ma, satellite)
     outcome.record(plan)
 
@@ -162,7 +162,7 @@ async def _run(transcript: str, ha: HAClient, ollama: OllamaClient, jev, ma,
         if spoken:
             return spoken
 
-    out = await _execute(plan, ha, ollama, ma, spotify_search, entities, outcome)
+    out = await _execute(plan, ha, llm, ma, spotify_search, entities, outcome)
     if out == MUSIC_NOT_FOUND:
         # The one retry loop in this pipeline. A gate-sourced music query is the
         # raw transcript; when Music Assistant resolves nothing, the planner gets
@@ -170,14 +170,14 @@ async def _run(transcript: str, ha: HAClient, ollama: OllamaClient, jev, ma,
         log.info("ROUTE | music miss on a raw query -- retrying via planner")
         outcome.defer = "music_not_found"
         retry = _inject_ma_player(
-            await plan_with_llm(transcript, entities, areas, ollama),
+            await plan_with_llm(transcript, entities, areas, llm),
             ma, satellite)
         if retry.intent in ("ignore", "hesitation") or not retry.steps:
             outcome.record(retry)
             return "Sorry, I couldn't find that."
         # A planner-sourced query never defers on a miss, so the executor speaks
         # its own "couldn't find" here; MUSIC_NOT_FOUND cannot come back.
-        out = await _execute(retry, ha, ollama, ma, spotify_search, entities,
+        out = await _execute(retry, ha, llm, ma, spotify_search, entities,
                              outcome, music_retry=True)
     return out
 
@@ -222,7 +222,7 @@ async def _read_states(plan: Plan, ha: HAClient, entities: list[dict]) -> str:
     return _speak_states(valid) if valid else ""
 
 
-async def _execute(plan: Plan, ha: HAClient, ollama: OllamaClient, ma,
+async def _execute(plan: Plan, ha: HAClient, llm: LLMClient, ma,
                    spotify_search, entities: list[dict], outcome: _Outcome,
                    music_retry: bool = False) -> str:
     outcome.record(plan)
@@ -230,5 +230,5 @@ async def _execute(plan: Plan, ha: HAClient, ollama: OllamaClient, ma,
         outcome.blocked = True
         log.warning("AUTHORITY | planner action blocked: %s", outcome.services)
         return BLOCKED_REPLY
-    return await execute(plan, ha, ollama, ma=ma, spotify_search=spotify_search,
+    return await execute(plan, ha, llm, ma=ma, spotify_search=spotify_search,
                          entity_names={e["entity_id"]: e["name"] for e in entities})

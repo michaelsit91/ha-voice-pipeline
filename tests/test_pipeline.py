@@ -37,11 +37,11 @@ async def _area_lights(ha, area_id: str) -> list[str]:
     r.raise_for_status()
     return json.loads(r.text)
 
-async def test_status_query_mentions_state(ha, ollama):
-    r = await run_pipeline("is the living room light on", ha, ollama)
+async def test_status_query_mentions_state(ha, llm):
+    r = await run_pipeline("is the living room light on", ha, llm)
     assert any(w in r.lower() for w in ("on", "off", "living room", "light"))
 
-async def test_single_action_responds(ha, ollama):
+async def test_single_action_responds(ha, llm):
     # Capture kitchen lights state so we can restore after
     entities = await ha.get_entities()
     kitchen_lights = [e["entity_id"] for e in entities
@@ -53,7 +53,7 @@ async def test_single_action_responds(ha, ollama):
         except Exception:
             pass
     try:
-        r = await run_pipeline("turn on the kitchen light", ha, ollama)
+        r = await run_pipeline("turn on the kitchen light", ha, llm)
         # Empty response = silent success ack (satellite chime); state is the proof.
         assert isinstance(r, str)
         states = await _await_states(ha, kitchen_lights, lambda st: "on" in st)
@@ -66,7 +66,7 @@ async def test_single_action_responds(ha, ollama):
             except Exception:
                 pass
 
-async def test_multi_device_responds(ha, ollama):
+async def test_multi_device_responds(ha, llm):
     # Capture living room lights state so we can restore after
     lr_lights = await _area_lights(ha, "living_room")
     initial: dict[str, str] = {}
@@ -76,7 +76,7 @@ async def test_multi_device_responds(ha, ollama):
         except Exception:
             pass
     try:
-        r = await run_pipeline("turn off all living room lights", ha, ollama)
+        r = await run_pipeline("turn off all living room lights", ha, llm)
         # Empty response = silent success ack (satellite chime); state is the proof.
         assert isinstance(r, str)
         states = await _await_states(ha, lr_lights, lambda st: set(st) == {"off"})
@@ -89,11 +89,11 @@ async def test_multi_device_responds(ha, ollama):
             except Exception:
                 pass
 
-async def test_nonsense_responds_gracefully(ha, ollama):
+async def test_nonsense_responds_gracefully(ha, llm):
     """Gibberish must degrade, never raise. Since intent=ignore landed, the planner
     may legitimately answer a false wake with silence instead of a spoken error, and
     which of the two it picks is not deterministic across runs — so this asserts the
     graceful contract only. The exact silence-vs-speech split is pinned on mocked
     planner output in test_tv_noise_ignore.py."""
-    r = await run_pipeline("xkqzfwm blarg", ha, ollama)
+    r = await run_pipeline("xkqzfwm blarg", ha, llm)
     assert isinstance(r, str)

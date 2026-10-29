@@ -32,5 +32,5 @@ services:
     deploy:
       resources:
         limits:
-          # Request routing and HTTP clients only — inference runs in Ollama.
+          # Request routing and HTTP clients only — inference runs in LLM.
           memory: 512M

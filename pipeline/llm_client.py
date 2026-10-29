@@ -3,20 +3,20 @@ from pipeline._http import PooledClient
 
 # Identity for the vram-manager proxy: attributes traffic on the dashboard mesh.
 # ha-voice-pipeline keeps voice priority (priority_class=voice in consumers.json).
-_CONSUMER_NAME = os.getenv("OLLAMA_CONSUMER", "ha-voice-pipeline")
+_CONSUMER_NAME = os.getenv("LLM_CONSUMER", "ha-voice-pipeline")
 
-class OllamaClient(PooledClient):
+class LLMClient(PooledClient):
     # A planned response is a small JSON object — a few hundred tokens at most.
     # Without a cap the model occasionally runs away and blows past the client
     # timeout, which surfaces as a failed voice command rather than a slow one.
     # Capping turns that worst case into a bounded, recoverable response.
     _DEFAULT_NUM_PREDICT = 1024
 
-    def __init__(self, ollama_url: str, model: str):
-        self.url   = ollama_url.rstrip("/")
+    def __init__(self, llm_url: str, model: str):
+        self.url   = llm_url.rstrip("/")
         self.model = model
-        self._num_ctx = int(os.getenv("OLLAMA_NUM_CTX", "8192"))
-        self._num_predict = int(os.getenv("OLLAMA_NUM_PREDICT",
+        self._num_ctx = int(os.getenv("LLM_NUM_CTX", "8192"))
+        self._num_predict = int(os.getenv("LLM_NUM_PREDICT",
                                           str(self._DEFAULT_NUM_PREDICT)))
         self._client: httpx.AsyncClient | None = None
         self._loop: object | None = None

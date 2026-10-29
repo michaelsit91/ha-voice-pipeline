@@ -33,11 +33,11 @@ class TestPlannerIgnoreIntent:
     @pytest.mark.asyncio
     async def test_ignore_returns_without_thinking_retry(self):
         """intent=ignore with no steps must NOT trigger the attempt-2 retry."""
-        ollama = MagicMock()
-        ollama.chat = AsyncMock(return_value=_ignore_json())
-        result = plan_view(await plan("flable suit of jade", [], [], ollama))
+        llm = MagicMock()
+        llm.chat = AsyncMock(return_value=_ignore_json())
+        result = plan_view(await plan("flable suit of jade", [], [], llm))
         assert result["intent"] == "ignore"
-        assert ollama.chat.await_count == 1
+        assert llm.chat.await_count == 1
 
     @pytest.mark.asyncio
     async def test_empty_action_still_retries_with_thinking(self):
@@ -46,10 +46,10 @@ class TestPlannerIgnoreIntent:
             "corrected": "x", "intent": "action", "steps": [],
             "ok_response": "", "already_response": "", "fail_response": "",
         })
-        ollama = MagicMock()
-        ollama.chat = AsyncMock(return_value=empty_action)
-        await plan("do the thing", [], [], ollama)
-        assert ollama.chat.await_count == 2
+        llm = MagicMock()
+        llm.chat = AsyncMock(return_value=empty_action)
+        await plan("do the thing", [], [], llm)
+        assert llm.chat.await_count == 2
 
 
 class TestRunnerIgnoreResponse:
@@ -57,9 +57,9 @@ class TestRunnerIgnoreResponse:
     async def test_tv_noise_gets_silent_response(self):
         """Ignored transcript → empty response (no spoken 'Sorry...')."""
         ha = _make_ha()
-        ollama = MagicMock()
-        ollama.chat = AsyncMock(return_value=_ignore_json())
-        resp = await run_pipeline("flable suit of jade", ha, ollama)
+        llm = MagicMock()
+        llm.chat = AsyncMock(return_value=_ignore_json())
+        resp = await run_pipeline("flable suit of jade", ha, llm)
         assert resp == ""
 
     @pytest.mark.asyncio
@@ -71,7 +71,7 @@ class TestRunnerIgnoreResponse:
             "ok_response": "", "already_response": "", "fail_response": "",
         })
         ha = _make_ha()
-        ollama = MagicMock()
-        ollama.chat = AsyncMock(return_value=empty_action)
-        resp = await run_pipeline("turn on the flux", ha, ollama)
+        llm = MagicMock()
+        llm.chat = AsyncMock(return_value=empty_action)
+        resp = await run_pipeline("turn on the flux", ha, llm)
         assert resp == "Sorry, I didn't understand that command."

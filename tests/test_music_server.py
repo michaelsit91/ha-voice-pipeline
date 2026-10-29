@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, patch
 from fastapi.testclient import TestClient
 
 
-# Import the real production server.  Module-level singletons (_ha, _ollama, _ma)
+# Import the real production server.  Module-level singletons (_ha, _llm, _ma)
 # are already initialised from env vars; we patch run_pipeline at the server's
 # own import site so the mock is picked up by the request handler.
 import pipeline.server as _srv
