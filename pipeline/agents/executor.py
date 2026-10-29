@@ -1,6 +1,6 @@
 import asyncio, json, logging, os, random
 from pipeline.ha_client import HAClient
-from pipeline.ollama_client import OllamaClient
+from pipeline.llm_client import LLMClient
 from pipeline.music_assistant_client import MusicAssistantClient
 from pipeline.plan import Plan
 
@@ -354,10 +354,55 @@ async def _run_music_step(
 MUSIC_NOT_FOUND = "\x00music_not_found"  # sentinel, never spoken
 
 
+# Languages Kokoro v1.0 can actually read; anything else is spoken in
+# English so an English voice never has to mangle a foreign script.
+_TTS_LANGUAGES = {"en", "zh", "ja", "hi", "es"}
+# Kokoro has no Cantonese voice — a Chinese voice reads it (Mandarin
+# accent), so Cantonese replies are written in Mandarin.
+_TRANSLATE_TO = {"zh": "zh", "yue": "zh"}
+
+
+async def _translate_reply(reply: str, language: str, llm: LLMClient) -> str:
+    """Speak the reply in the user's language (one short LLM call)."""
+    target = _TRANSLATE_TO.get(language, language)
+    if not reply or target not in _TTS_LANGUAGES:
+        return reply
+    try:
+        out = await llm.chat(
+            system=("You translate a smart-home assistant's short spoken reply "
+                    "into " + target + ". Reply with the translation only — "
+                    "no quotes, no explanation."),
+            user=reply,
+        )
+        out = out.strip().strip('"').strip()
+        if out:
+            log.info("EXEC | reply translated to %s: %s", target, out[:60])
+            return out
+    except Exception as e:
+        log.warning("EXEC | reply translation failed: %s", e)
+    return reply
+
+
 async def execute(
     plan: Plan,
     ha: HAClient,
-    ollama: OllamaClient,
+    llm: LLMClient,
+    ma: MusicAssistantClient | None = None,
+    spotify_search=None,
+    entity_names: dict[str, str] | None = None,
+) -> str:
+    """Run a plan, then speak the reply in the user's language if we can."""
+    reply = await _execute(plan, ha, llm, ma=ma, spotify_search=spotify_search,
+                           entity_names=entity_names)
+    if reply and plan.language:
+        reply = await _translate_reply(reply, plan.language, llm)
+    return reply
+
+
+async def _execute(
+    plan: Plan,
+    ha: HAClient,
+    llm: LLMClient,
     ma: MusicAssistantClient | None = None,
     spotify_search=None,
     entity_names: dict[str, str] | None = None,
@@ -447,7 +492,7 @@ async def execute(
         f"Base response: {ok_response}"
     )
     try:
-        return await ollama.chat(system=_PARTIAL_SYSTEM, user=user)
+        return await llm.chat(system=_PARTIAL_SYSTEM, user=user)
     except Exception as e:
         log.warning("EXEC | partial-failure LLM call failed: %s", e)
         return f"Done, but {n_fail} device(s) didn't respond."

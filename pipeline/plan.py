@@ -48,6 +48,9 @@ class Plan:
     steps: tuple[Step, ...] = ()
     ok_response: str = ""
     source: Source = "gate"
+    # ISO code of the language the user spoke (from STT). The executor
+    # translates the spoken reply into it when Kokoro can read it.
+    language: str = ""
     # True -> runner injects ma.resolve_player(satellite) into every step that
     # names no device of its own (volume, media control, music).
     needs_ma_player: bool = False

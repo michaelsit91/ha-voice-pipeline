@@ -1,5 +1,5 @@
 import json, logging, re
-from pipeline.ollama_client import OllamaClient
+from pipeline.llm_client import LLMClient
 # One definition, shared with the router: two copies of this regex -- one with
 # the stop(?!...music) lookahead and one without -- is exactly how "stop the
 # music" becomes a cancellation again.
@@ -9,7 +9,7 @@ from pipeline.vocabulary import scope_of as _scope_of
 
 log = logging.getLogger("pipeline")
 
-# JSON schema enforced by Ollama — prevents malformed output entirely.
+# JSON schema enforced by LLM — prevents malformed output entirely.
 _RESPONSE_SCHEMA = {
     "type": "object",
     "properties": {
@@ -32,15 +32,16 @@ _RESPONSE_SCHEMA = {
             },
         },
         "ok_response":      {"type": "string"},
+        "language":        {"type": "string"},
     },
-    "required": ["intent", "steps", "ok_response"],
+    "required": ["intent", "steps", "ok_response", "language"],
 }
 
 _SYSTEM = """\
 You are a voice command parser for a smart home.
 Given a voice transcript (which may contain STT errors) and a list of known devices,
 return a JSON object. The response schema is enforced — fill every field:
-intent, steps, ok_response.
+intent, steps, ok_response, language.
 
 - intent: "action" (change something) | "query" (ask current state) | "ignore"
 
@@ -97,8 +98,12 @@ SERVICES:
   that same media_player entity.
 
 RESPONSE:
-- ok_response: ALWAYS in English, regardless of the transcript's language. Short,
-  natural, spoken; name what changed. "The office light is now on."
+- language: the ISO 639-1 code of the language the user spoke — "en" for
+  English, "zh" for Mandarin, "yue" for Cantonese, "nan" for Hokkien, "" if
+  you cannot tell. Judge it from the transcript's own script/words.
+- ok_response: ALWAYS in English, regardless of the transcript's language.
+  Short, natural, spoken; name what changed. "The office light is now off."
+  (The executor translates it into the user's language before speaking.)
 - For query and ignore intent, ok_response is "".
 
 --- EXAMPLES ---
@@ -435,6 +440,7 @@ def _to_plan(parsed: dict) -> Plan:
         intent=parsed.get("intent", "action"), steps=tuple(steps),
         ok_response=parsed.get("ok_response", ""),
         source="planner",
+        language=parsed.get("language", ""),
     )
 
 
@@ -442,11 +448,11 @@ async def plan(
     transcript: str,
     entities: list[dict],
     areas: list[dict],
-    ollama: OllamaClient,
+    llm: LLMClient,
 ) -> Plan:
     if _HESITATION_PATTERNS.search(transcript):
         return Plan(intent="hesitation", source="hesitation")
-    parsed = await _plan_dict(transcript, entities, areas, ollama)
+    parsed = await _plan_dict(transcript, entities, areas, llm)
     log.info("PLAN | intent=%s steps=%s", parsed.get("intent"), parsed.get("steps"))
     return _to_plan(parsed)
 
@@ -455,7 +461,7 @@ async def _plan_dict(
     transcript: str,
     entities: list[dict],
     areas: list[dict],
-    ollama: OllamaClient,
+    llm: LLMClient,
 ) -> dict:
 
     # The device table is static, so it goes in the system prompt: this model
@@ -472,7 +478,7 @@ async def _plan_dict(
         user = base_user if attempt == 0 else (
             f"{base_user}\n\nReply with ONLY the JSON object, no other text."
         )
-        raw = await ollama.chat(system=system, user=user, format=_RESPONSE_SCHEMA)
+        raw = await llm.chat(system=system, user=user, format=_RESPONSE_SCHEMA)
         raw = _extract_json_object(raw.strip())
         try:
             parsed = json.loads(raw)
@@ -486,6 +492,7 @@ async def _plan_dict(
         parsed.setdefault("intent", "action")
         parsed.setdefault("steps", [])
         parsed.setdefault("ok_response", "")
+        parsed.setdefault("language", "")
 
         # Post-validate entity/area ids — fuzzy-fix or drop bad ones
         proposed = parsed["steps"]
