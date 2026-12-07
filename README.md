@@ -10,8 +10,8 @@ Say *"turn on the kitchen light"* and the pipeline:
 5. Returns spoken text → Piper TTS → speaker — **or returns nothing at all**, which is
    the normal outcome for a successful action (see [Response behaviour](#response-behaviour))
 
-Common commands never reach steps 2–3: a deterministic fast path answers them
-without touching the LLM.
+Common commands never reach steps 2–3: the gate below reads them off the words
+and answers without touching the planner.
 
 Optional integration:
 - **Music Assistant** — voice-controlled music playback with satellite player routing,
@@ -152,14 +152,14 @@ described below.
 ### Hesitation / cancellation
 
 Before any Home Assistant or LLM call, `run_pipeline` tests the transcript against
-`_HESITATION_PATTERNS` in `pipeline/agents/planner.py` — `hold on`, `wait`, `never mind`,
+`HESITATION_PATTERNS` in `pipeline/decide/slots.py` — `hold on`, `wait`, `never mind`,
 `forget it`, `cancel`, `abort`, `actually`, `scratch that`, `hang on`, plus Chinese
 equivalents (`等一下`, `算了`, `取消`, …). A match short-circuits immediately and returns
 `""`. Zero network calls, zero latency.
 
 `stop` is included, but with a negative lookahead so `"stop the music"`, `"stop playing"`,
 `"stop the song"` and `"stop the track"` are *not* treated as hesitation — those fall
-through to the media-stop fast path.
+through to the gate, which reads `media_stop` off them.
 
 ### The OpenJev gate
 

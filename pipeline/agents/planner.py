@@ -519,5 +519,3 @@ async def _plan_dict(
         if result["steps"] or result["intent"] == "ignore" or attempt == 1:
             return result
         log.info("PLAN | no actionable steps on attempt 1 — retrying")
-
-    return result

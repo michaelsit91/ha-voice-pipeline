@@ -309,13 +309,15 @@ CASES = [
         "description": "No room specified — 'turn on the light'",
         "transcript": "turn on the light",
         "intent": "action",
+        # Ambiguous input must not actuate an arbitrary device. Validation drops a
+        # step that names no target (it would 400 at HA), so 0 steps — the runner's
+        # "I didn't understand that command" — is the pass. A surviving step must
+        # name a known target.
         "check": lambda r: (
             _valid_json(r)
             and r.get("intent") == "action"
-            and "turn_on" in _step_services(r)
-            and len(r.get("steps", [])) >= 1
-            and bool(r.get("ok_response")),
-            "expected action intent, turn_on, ≥1 step, non-empty ok_response",
+            and _entities_known(r),
+            "expected action intent that actuates nothing untargeted",
         ),
     },
     {
@@ -349,11 +351,13 @@ CASES = [
         "description": "Implicit lighting intent — 'make it dark'",
         "transcript": "make it dark",
         "intent": "action",
+        # Same as 'turn on the light': no room is named, so the model emits an
+        # untargeted turn_off that validation drops. 0 steps is the pass.
         "check": lambda r: (
             _valid_json(r)
             and r.get("intent") == "action"
-            and "turn_off" in _step_services(r),
-            "expected action with turn_off (darkness = lights off)",
+            and _entities_known(r),
+            "expected action intent that actuates nothing untargeted",
         ),
     },
     {

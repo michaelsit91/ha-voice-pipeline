@@ -75,8 +75,10 @@ async def _lifespan(app: FastAPI):
     so no periodic keepalive needed — wyoming-voice fires AudioStart warmup per command."""
     if not os.getenv("HA_URL"):
         raise RuntimeError("HA_URL environment variable is required")
-    if not os.getenv("LLM_URL"):
-        raise RuntimeError("LLM_URL environment variable is required")
+    if not _EFFECTIVE_LLM_URL:
+        # _resolve_llm_url ignores LLM_URL entirely when VRAM_MANAGER_URL is set,
+        # so requiring LLM_URL demands a variable nothing reads.
+        raise RuntimeError("LLM_URL (or VRAM_MANAGER_URL) is required")
     import httpx
     try:
         async with httpx.AsyncClient(timeout=30) as c:
@@ -172,7 +174,7 @@ async def status():
     return {
         "model":                os.getenv("MODEL", "default"),
         "satellite_map":          _ma._satellite_map,
-        "spotify_search_enabled": _spotify_search is not None,
+        "spotify_search_enabled": bool(_ma._config_entry_id),
         "vram_manager_url":       _VRAM_MANAGER_URL or None,
     }
 
