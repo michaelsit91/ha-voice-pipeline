@@ -111,10 +111,20 @@ def test_resolve_player_known_slug():
     }
     assert ma.resolve_player("respeaker_lite") == "media_player.respeaker_lite_media_player_2"
 
-def test_resolve_player_unknown_slug_falls_back_to_first():
+def test_resolve_player_unknown_slug_returns_none():
+    """A renamed player or an MA restart must not route music to whichever room
+    happens to sort first. /reload re-discovers."""
     ma = MusicAssistantClient("http://ha:8123", "token", "entry-123")
     ma._satellite_map = {"respeaker_lite": "media_player.respeaker_lite_media_player_2"}
-    assert ma.resolve_player("unknown") == "media_player.respeaker_lite_media_player_2"
+    assert ma.resolve_player("office") is None
+
+def test_resolve_player_empty_slug_is_not_a_satellite():
+    """`?satellite=` arrives as "", not None. That means no satellite was named,
+    so the fallback stands — only a NAMED unknown slug gets no player."""
+    ma = MusicAssistantClient("http://ha:8123", "token", "entry-123")
+    ma._satellite_map = {"respeaker_lite": "media_player.respeaker_lite_media_player_2"}
+    assert ma.resolve_player("") == "media_player.respeaker_lite_media_player_2"
+
 
 def test_resolve_player_none_falls_back_to_first():
     ma = MusicAssistantClient("http://ha:8123", "token", "entry-123")

@@ -84,27 +84,16 @@ class MusicAssistantClient(PooledClient):
         )
 
     def resolve_player(self, satellite_slug: str | None) -> str | None:
-        """Return MA player entity_id for slug, or first discovered player."""
-        if satellite_slug and satellite_slug in self._satellite_map:
-            return self._satellite_map[satellite_slug]
-        if self._satellite_map:
-            return next(iter(self._satellite_map.values()))
-        return None
+        """MA player entity_id for slug, or None when the slug is unknown.
 
-    async def resolve_player_fresh(self, satellite_slug: str | None) -> str | None:
-        """resolve_player, but re-discover once when a known satellite is missing
-        from the map (players renamed / MA restarted) instead of silently routing
-        music to whatever player happened to be discovered first."""
-        if satellite_slug and satellite_slug not in self._satellite_map:
-            try:
-                await self.discover()
-            except Exception as e:
-                log.warning("MUSIC | re-discovery failed: %s", e)
-            if satellite_slug not in self._satellite_map:
-                log.warning("MUSIC | no MA player for satellite %r after re-discovery",
-                            satellite_slug)
-                return None
-        return self.resolve_player(satellite_slug)
+        A renamed player or an MA restart must not route music to whichever room
+        happens to sort first — the user hears a success chime from the wrong
+        speaker. /reload re-discovers the map instead.
+        """
+        # Empty counts as "no satellite given", not as an unknown slug.
+        if not satellite_slug:
+            return next(iter(self._satellite_map.values()), None)
+        return self._satellite_map.get(satellite_slug)
 
     async def search(
         self,

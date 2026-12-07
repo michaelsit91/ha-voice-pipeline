@@ -138,34 +138,3 @@ class TestRunMusicStep:
         ha = MagicMock(); ha.call_service = AsyncMock()
         out = asyncio.run(_run_music_step(self._step(), ha, _ma(), None))
         assert out.startswith("Sorry, I couldn't find")
-
-
-# ── player re-discovery ─────────────────────────────────────────────────────
-
-class TestResolvePlayerFresh:
-    def _client(self, mapping):
-        c = MusicAssistantClient("http://ha", "tok", "entry")
-        c._satellite_map = dict(mapping)
-        return c
-
-    def test_known_slug_no_rediscovery(self):
-        c = self._client({"respeaker_lite": "media_player.ma_1"})
-        c.discover = AsyncMock()
-        out = asyncio.run(c.resolve_player_fresh("respeaker_lite"))
-        assert out == "media_player.ma_1"
-        c.discover.assert_not_called()
-
-    def test_unknown_slug_rediscovers(self):
-        c = self._client({})
-        async def _found():
-            c._satellite_map = {"office": "media_player.ma_2"}
-        c.discover = AsyncMock(side_effect=_found)
-        out = asyncio.run(c.resolve_player_fresh("office"))
-        assert out == "media_player.ma_2"
-        c.discover.assert_awaited_once()
-
-    def test_unknown_after_rediscovery_returns_none_not_wrong_room(self):
-        c = self._client({"other_room": "media_player.ma_9"})
-        c.discover = AsyncMock()
-        out = asyncio.run(c.resolve_player_fresh("bedroom"))
-        assert out is None  # never route music to an arbitrary room
