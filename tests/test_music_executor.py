@@ -1,7 +1,7 @@
 from tests._plan_helpers import execute_legacy
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch, call
-from pipeline.agents.executor import _run_music_step, _run_volume_step, execute, _VOLUME_STEP
+from unittest.mock import AsyncMock, MagicMock
+from pipeline.agents.executor import _run_music_step, _run_volume_step
 from pipeline.music_assistant_client import MusicAssistantClient
 
 

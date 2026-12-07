@@ -4,7 +4,6 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from pipeline import runner
 from pipeline.agents import executor
-from pipeline.agents.executor import execute
 from pipeline.plan import Plan, Step
 
 

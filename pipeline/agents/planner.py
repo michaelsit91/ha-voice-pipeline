@@ -1,4 +1,5 @@
-import json, logging, re
+import json, logging
+from rapidfuzz import process, fuzz
 from pipeline.llm_client import LLMClient
 # One definition, shared with the router: two copies of this regex -- one with
 # the stop(?!...music) lookahead and one without -- is exactly how "stop the
@@ -240,13 +241,9 @@ def _fuzzy_resolve(candidate: str, valid_ids: set[str]) -> str | None:
             return None
     else:
         pool = valid_ids
-    try:
-        from rapidfuzz import process, fuzz
-        match, score, _ = process.extractOne(candidate, pool, scorer=fuzz.WRatio)
-        if score >= _FUZZY_THRESHOLD:
-            return match
-    except ImportError:
-        pass
+    match, score, _ = process.extractOne(candidate, pool, scorer=fuzz.WRatio)
+    if score >= _FUZZY_THRESHOLD:
+        return match
     return None
 
 

@@ -16,7 +16,6 @@ os.environ.setdefault("MODEL",      "test-model")
 from fastapi.testclient import TestClient
 from pipeline.server import app
 from pipeline.agents import executor
-from pipeline.agents.executor import execute
 
 
 def _client() -> TestClient:

@@ -1,4 +1,4 @@
-import asyncio, json, logging, os, random
+import asyncio, logging, os, random
 from pipeline.ha_client import HAClient
 from pipeline.llm_client import LLMClient
 from pipeline.music_assistant_client import MusicAssistantClient
@@ -7,6 +7,9 @@ from pipeline.plan import Plan
 log = logging.getLogger("pipeline")
 
 _ZIGBEE_SETTLE_S = float(os.getenv("ZIGBEE_PROPAGATION_MS", "400")) / 1000
+
+# Above this many same-state devices, naming them all stops being an answer.
+_MAX_NAMED_DEVICES = 3
 
 _PARTIAL_SYSTEM = (
     "You are a smart home voice assistant. "
@@ -107,7 +110,7 @@ def _speak_states(named_states: list[tuple[str, str]]) -> str:
     # A handful of devices in the same state get named: "the Kitchen Light 1 and
     # Kitchen Light 2 are off" answers the question, "all of those are off" only
     # answers it if the listener already knows which devices were checked.
-    if len(named_states) <= 3 and (not on or not off):
+    if len(named_states) <= _MAX_NAMED_DEVICES and (not on or not off):
         names = [n for n, _ in named_states]
         joined = " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 2
                               else names)

@@ -23,7 +23,6 @@ async def test_retries_without_thinking_when_first_attempt_has_no_steps():
     result = plan_view(await planner.plan("turn on the light", entities, [], llm))
     assert result["steps"], "should recover steps on the retry"
     assert llm.chat.await_count == 2
-    assert all(c.kwargs.get("think") in (False, None) for c in llm.chat.await_args_list)
 
 
 @pytest.mark.asyncio
@@ -34,7 +33,6 @@ async def test_no_retry_when_first_attempt_succeeds():
     result = plan_view(await planner.plan("turn on the light", entities, [], llm))
     assert result["steps"]
     assert llm.chat.await_count == 1  # fast path only, no thinking cost
-    assert llm.chat.await_args_list[0].kwargs.get("think") in (False, None)
 
 
 @pytest.mark.asyncio

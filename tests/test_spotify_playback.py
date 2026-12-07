@@ -2,7 +2,6 @@
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
-import pytest
 
 from pipeline.spotify_search import rank_results
 from pipeline.agents.executor import _resolve_media, _run_music_step

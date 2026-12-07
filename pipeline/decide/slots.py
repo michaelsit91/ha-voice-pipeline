@@ -123,9 +123,12 @@ def music_query(transcript: str) -> str | None:
 
 _CJK_RE = re.compile(r'[一-鿿㐀-䶿＀-￯]')
 
+# Two characters: one can be an incidental punctuation or a loanword glyph.
+_CJK_MIN_CHARS = 2
+
 
 def is_cjk(text: str) -> bool:
-    return len(_CJK_RE.findall(text)) >= 2
+    return len(_CJK_RE.findall(text)) >= _CJK_MIN_CHARS
 
 
 # STT verb damage measured on real transcripts. Fixed only before a device

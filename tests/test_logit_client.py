@@ -1,15 +1,27 @@
 import math
 import pytest
-from pipeline.decide.logit_client import ANSWER_SLOTS, Choice, LogitClient
+from pipeline.decide import decisions
+from pipeline.decide.logit_client import LogitClient
 
 
-def test_answer_slots_are_single_normalised_tokens():
+def test_decision_options_are_single_normalised_tokens():
     """Borrowed from SemIf's _slot_ids: a slot that is not one normalised token
-    reads 0% and silently turns its decision into a Defer."""
-    for slot in ANSWER_SLOTS:
-        assert slot == slot.strip() != "", f"{slot!r} carries whitespace"
-        assert slot == slot.lower(), f"{slot!r} is not normalised"
-    assert len(ANSWER_SLOTS) == len(set(ANSWER_SLOTS)), "slot tokens collide"
+    reads 0% and silently turns its decision into a Defer.
+
+    Checked against the alphabets decisions.py actually sends, per question --
+    a declared list nothing reads drifts out of date, and letters collide
+    across questions without meaning.
+    """
+    for name, options in (
+        ("intent", ["yes", "no"]),
+        ("service", list(decisions.SVC_MAP)),
+        ("entity", [l.lower() for l in decisions._LETTERS]),
+        ("area", [l.lower() for l in decisions._LETTERS]),
+    ):
+        for opt in options:
+            assert opt == opt.strip() != "", f"{name}: {opt!r} carries whitespace"
+            assert opt == opt.lower(), f"{name}: {opt!r} is not normalised"
+        assert len(set(options)) == len(options), f"{name}: option tokens collide"
 
 
 @pytest.mark.asyncio

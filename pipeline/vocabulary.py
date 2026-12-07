@@ -7,6 +7,8 @@ contents, so a device word added to one silently did not apply to the other.
 import logging
 import re
 
+from rapidfuzz import fuzz
+
 log = logging.getLogger("pipeline")
 
 # Keyed by the domain the word implies, but matched against the entity NAME too:
@@ -70,10 +72,6 @@ def names_an_area(transcript: str, areas: list[dict], min_score: int = 80) -> bo
     actually name a room, while staying loose enough for STT damage ("kichen"
     scores 92.3 against "Kitchen").
     """
-    try:
-        from rapidfuzz import fuzz
-    except ImportError:
-        return False
     spoken = words(transcript)
     if not spoken:
         return False
@@ -142,10 +140,6 @@ def resolve_entity(transcript: str, entities: list[dict],
     a name damaged by STT, or a command naming no device at all. Those are
     precisely the cases the logit call exists to handle.
     """
-    try:
-        from rapidfuzz import fuzz
-    except ImportError:
-        return ""
     # One score per friendly name: Zigbee2MQTT exposes each relay twice under
     # the same name, and scoring both would make every live match a tie.
     by_name: dict[str, list[str]] = {}

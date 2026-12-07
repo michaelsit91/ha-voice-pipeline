@@ -1,7 +1,6 @@
 from tests._plan_helpers import plan_view
 """Tests for music stop/pause/volume voice commands."""
 import pytest
-import re
 from pipeline.agents.planner import _HESITATION_PATTERNS
 
 

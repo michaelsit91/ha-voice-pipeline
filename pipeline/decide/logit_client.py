@@ -24,13 +24,6 @@ from pipeline._http import PooledClient
 # monitor.note_consumer().
 _CONSUMER_NAME = os.getenv("LLM_CONSUMER", "ha-voice-pipeline")
 
-# Every answer token any decision reads a probability for. Asserted at import
-# via the test suite; see SemIf's _slot_ids contract.
-# Letters, not digits. Measured on the live 4B, max_tokens:1 returns only the
-# first token, so a two-digit option is unreachable AND aliases onto the
-# single-digit one: "set volume to 40 percent" read '1'=99.3% for option 10.
-ANSWER_SLOTS: tuple[str, ...] = ("yes", "no", *tuple("abcdefghijk"))
-
 
 @dataclass(frozen=True)
 class Choice:

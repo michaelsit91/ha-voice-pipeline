@@ -2,7 +2,7 @@
 
 Uses FastAPI TestClient (no lifespan triggered — no live HA/LLM needed).
 """
-import ast, os, pathlib, pytest
+import os, pathlib
 from unittest.mock import AsyncMock, MagicMock, patch
 
 # Set env vars before importing server (module-level init reads them)

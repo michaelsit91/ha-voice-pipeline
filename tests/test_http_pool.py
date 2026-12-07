@@ -1,4 +1,4 @@
-import httpx, pytest
+import pytest
 from pipeline._http import PooledClient
 
 

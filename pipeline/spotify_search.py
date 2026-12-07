@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import logging
 
+from rapidfuzz import fuzz
+
 from pipeline.music_assistant_client import MusicAssistantClient
 
 log = logging.getLogger("pipeline")
@@ -18,13 +20,8 @@ _SEARCH_LIMIT = 10
 
 
 def _similarity(a: str, b: str) -> float:
-    """Fuzzy similarity 0–100 (rapidfuzz in prod, difflib fallback)."""
-    try:
-        from rapidfuzz import fuzz
-        return fuzz.token_set_ratio(a, b)
-    except ImportError:
-        import difflib
-        return difflib.SequenceMatcher(None, a.lower(), b.lower()).ratio() * 100
+    """Fuzzy similarity 0–100."""
+    return fuzz.token_set_ratio(a, b)
 
 
 def rank_results(query: str, artist_hint: str, items: list[dict]) -> list[dict]:

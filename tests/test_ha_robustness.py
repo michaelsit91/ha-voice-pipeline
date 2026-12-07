@@ -1,6 +1,5 @@
 import httpx
 import pytest
-from unittest.mock import AsyncMock
 from pipeline.ha_client import HAClient
 
 

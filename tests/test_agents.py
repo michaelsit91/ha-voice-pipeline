@@ -2,7 +2,6 @@ from tests._plan_helpers import execute_legacy
 from tests._plan_helpers import plan_view
 import pytest
 from pipeline.agents.planner import plan
-from pipeline.agents.executor import execute
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_plan_single_action(llm, ha_context):

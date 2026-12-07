@@ -138,10 +138,10 @@ async def health_deep():
     import httpx as _httpx
     results: dict = {}
 
-    async def _probe(name: str, url: str, headers: dict = {}) -> None:
+    async def _probe(name: str, url: str, headers: dict | None = None) -> None:
         try:
             async with _httpx.AsyncClient(timeout=4) as c:
-                r = await c.get(url, headers=headers)
+                r = await c.get(url, headers=headers or {})
                 r.raise_for_status()
             results[name] = {"status": "ok"}
         except Exception as exc:

@@ -11,7 +11,7 @@ Compare with a different model:
 Each test case runs RUNS=3 times (LLM is stochastic) and reports per-run and aggregate scores.
 Final summary printed at end: accuracy per category and overall.
 """
-import asyncio, json, os, re, time, pytest
+import json, os, time, pytest
 from pipeline.llm_client import LLMClient
 # Scores the model's raw JSON contract, which Plan does not carry in full --
 # so this evaluates the dict producer behind plan().
@@ -615,4 +615,4 @@ def _print_accuracy_summary():
     print(f"  {'OVERALL':<20} {overall:>5.0%}   {intent_o:>6.0%}   {json_o:>5.0%}   {ents_o:>5.0%}  "
           f"  {avg_o:>6.2f}s  {min_o:>5.2f}s  {max_o:>5.2f}s")
     print("=" * W)
-    print(f"  To compare: BENCH_MODEL=qwen3:4b pytest tests/test_planner_accuracy.py -v -s")
+    print("  To compare: BENCH_MODEL=qwen3:4b pytest tests/test_planner_accuracy.py -v -s")

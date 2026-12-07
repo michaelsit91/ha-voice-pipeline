@@ -1,5 +1,6 @@
-import asyncio, json, logging, os, re, time
+import asyncio, json, logging, os, time
 from dataclasses import asdict, dataclass, field, replace
+from rapidfuzz import fuzz
 from pipeline.ha_client import HAClient
 from pipeline.llm_client import LLMClient
 from pipeline.agents.executor import MUSIC_NOT_FOUND, execute, _speak_states
@@ -7,6 +8,7 @@ from pipeline.agents.planner import plan as plan_with_llm
 from pipeline.decide import slots
 from pipeline.decide.router import RouteContext, route
 from pipeline.plan import Defer, Plan
+from pipeline.vocabulary import words
 
 log = logging.getLogger("pipeline")
 
@@ -73,10 +75,6 @@ class _Outcome:
 def _fuzzy_entity_candidates(
     transcript: str, entities: list[dict], exclude: set[str], threshold: int = 72, limit: int = 8
 ) -> list[dict]:
-    try:
-        from rapidfuzz import fuzz
-    except ImportError:
-        return []
     t = transcript.lower()
     scored = [(fuzz.token_set_ratio(t, e["name"].lower()), e)
               for e in entities if e["entity_id"] not in exclude]
@@ -88,11 +86,11 @@ def _fuzzy_entity_candidates(
 def _filter_entities(entities: list[dict], transcript: str) -> list[dict]:
     if slots.is_cjk(transcript):
         return entities
-    words = {w.lower() for w in re.split(r'\W+', transcript) if len(w) > 2} - _STOP_WORDS
-    if not words:
+    tokens = set(words(transcript)) - _STOP_WORDS
+    if not tokens:
         return entities
     scored = sorted(
-        ((e, sum(1 for w in words if w in e["name"].lower())) for e in entities),
+        ((e, sum(1 for w in tokens if w in e["name"].lower())) for e in entities),
         key=lambda x: -x[1],
     )
     matched = [e for e, s in scored if s >= 1]

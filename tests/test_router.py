@@ -210,7 +210,7 @@ async def test_router_skips_the_entity_call_when_the_name_resolves():
 async def test_router_still_asks_the_model_when_the_name_is_garbled():
     c = _Scripted(intent=("yes", {"yes": 99.9}), service=("b", {"b": 100.0}),
                   entity=("f", {"f": 97.0}))
-    plan = await r.route("tun off the oface light", _ctx(), c)
+    await r.route("tun off the oface light", _ctx(), c)
     assert "entity" in c.asked
 
 
