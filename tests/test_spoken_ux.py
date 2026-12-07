@@ -159,3 +159,26 @@ def test_a_few_devices_in_one_state_are_named():
     assert _speak_states([("Kitchen Light 1", "off"), ("Kitchen Light 2", "off")]) == \
         "The Kitchen Light 1 and Kitchen Light 2 are off."
     assert _speak_states([("A", "on"), ("B", "off")]) == "1 on and 1 off."
+
+
+@pytest.mark.asyncio
+async def test_an_english_reply_is_not_sent_to_the_llm():
+    """ok_response is ALWAYS English (planner prompt), so an English reply needs
+    no translation call. This ran on every deferred command — the slowest path."""
+    from pipeline.agents.executor import _translate_reply
+    llm = MagicMock()
+    llm.chat = AsyncMock(side_effect=AssertionError("must not be called"))
+    out = await _translate_reply("The kitchen light is off.", "en", llm)
+    assert out == "The kitchen light is off."
+    llm.chat.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_foreign_reply_is_still_translated():
+    """The guard above must not swallow the languages that do need translating."""
+    from pipeline.agents.executor import _translate_reply
+    llm = MagicMock()
+    llm.chat = AsyncMock(return_value="厨房灯已关闭。")
+    out = await _translate_reply("The kitchen light is off.", "zh", llm)
+    assert out == "厨房灯已关闭。"
+    llm.chat.assert_awaited_once()

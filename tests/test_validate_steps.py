@@ -226,3 +226,21 @@ def test_transcript_is_optional():
     steps = [{"domain": "switch", "service": "turn_off",
               "entity_id": "switch.atx_control_atx_power"}]
     assert _validate_steps(steps, _HOUSE, []) == steps
+
+
+def test_a_step_with_no_target_is_dropped():
+    """A step with neither entity_id nor area_id reaches HA as an empty service
+    call, which answers 400 and the user hears a total failure."""
+    entities = [{"entity_id": "light.k", "name": "Kitchen Light", "state": "off"}]
+    out = _validate_steps([{"domain": "light", "service": "turn_on"}],
+                          entities, [], "turn on")
+    assert out == []
+
+
+def test_a_music_step_without_an_entity_survives():
+    """The runner injects the player after validation, so a music step is allowed
+    to have no entity_id."""
+    out = _validate_steps(
+        [{"domain": "music_assistant", "service": "play_media", "query": "X"}],
+        [], [], "play X")
+    assert len(out) == 1

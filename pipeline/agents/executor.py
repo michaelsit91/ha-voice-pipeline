@@ -145,6 +145,18 @@ async def _run_volume_step(
         return {"entity_id": entity_id, "outcome": "failed", "error": str(e)}
 
 
+def _volume_level(value) -> float | None:
+    """HA's volume_set takes 0.0-1.0. A model echoing the spoken percent ("40")
+    means 40%, not full volume. None means drop the parameter rather than guess."""
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    if f > 1.0:
+        f /= 100.0
+    return round(max(0.0, min(1.0, f)), 2)
+
+
 async def _run_step(step: dict, ha: HAClient) -> dict:
     """Execute one step and return a result dict with outcome."""
     domain    = step["domain"]
@@ -165,6 +177,17 @@ async def _run_step(step: dict, ha: HAClient) -> dict:
     if dropped:
         log.warning("EXEC | dropped service data not permitted for %s.%s: %s",
                     domain, service, dropped)
+
+    # volume_set arrives from the gate and the planner alike, and the planner is
+    # asked for 0.0-1.0 but often answers with the spoken percent.
+    if "volume_level" in extra:
+        lvl = _volume_level(extra["volume_level"])
+        if lvl is None:
+            log.warning("EXEC | dropped unreadable volume_level %r",
+                        extra["volume_level"])
+            extra.pop("volume_level")
+        else:
+            extra["volume_level"] = lvl
 
     # volume_up/down → precise 10% steps via volume_set
     if service in ("volume_up", "volume_down") and isinstance(entity_id, str):
@@ -256,6 +279,14 @@ async def _run_step(step: dict, ha: HAClient) -> dict:
     return {"entity_id": entity_id, "outcome": outcome}
 
 
+# Lowest fuzzy score a music match may have to be played. Measured on this
+# catalog: real matches score 73.3-88.9 ('blainding lites' -> 'Blinding Lights'
+# = 73.3), nonsense scores 30.8-38.9 ('blorble blurp', 'something'). Tune this
+# first if CJK playback regresses -- token_set_ratio on a badly misheard title
+# can land below it, and the reply becomes an honest "couldn't find that".
+_MIN_MATCH_SCORE = 60.0
+
+
 async def _resolve_media(
     query: str,
     artist: str | None,
@@ -276,6 +307,13 @@ async def _resolve_media(
             sp = []
         if sp:
             best = sp[0]
+            # A below-floor match is a miss, not a song: the raw MA search below
+            # is fuzzy too and would return something anyway, so the chain ends
+            # here and the caller speaks "couldn't find" (or retries via planner).
+            if best["score"] < _MIN_MATCH_SCORE:
+                log.info("MUSIC | no confident match for %r (best %.0f)",
+                         query, best["score"])
+                return None
             log.info("MUSIC | fuzzy match %r by %r (score %.0f)",
                      best["name"], best["artist"], best["score"])
             return {"uri": best["uri"], "name": best["name"], "artist": best["artist"]}
@@ -365,7 +403,9 @@ _TRANSLATE_TO = {"zh": "zh", "yue": "zh"}
 async def _translate_reply(reply: str, language: str, llm: LLMClient) -> str:
     """Speak the reply in the user's language (one short LLM call)."""
     target = _TRANSLATE_TO.get(language, language)
-    if not reply or target not in _TTS_LANGUAGES:
+    # The planner's ok_response is ALWAYS English, so en → en is a wasted call
+    # on the one path that is already the slowest: the planner deferred here.
+    if not reply or target == "en" or target not in _TTS_LANGUAGES:
         return reply
     try:
         out = await llm.chat(

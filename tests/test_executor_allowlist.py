@@ -2,7 +2,7 @@ from tests._plan_helpers import execute_legacy
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from pipeline.agents import executor
-from pipeline.agents.executor import _run_step
+from pipeline.agents.executor import _run_step, _volume_level
 
 
 @pytest.mark.asyncio
@@ -70,3 +70,41 @@ async def test_extra_music_steps_are_reported_not_silently_dropped():
         await execute_legacy(intent="action", steps=steps, ha=ha,
                                llm=MagicMock(), ma=ma)
     assert any("second" in str(call.args) for call in warn.call_args_list)
+
+
+class TestVolumeLevel:
+    """HA's volume_set takes 0.0-1.0. The planner is asked for that and
+    regularly echoes the spoken percent instead, so 40 means 40%."""
+
+    def test_a_percent_is_read_as_a_percent(self):
+        assert _volume_level(40) == 0.4
+        assert _volume_level("40") == 0.4
+
+    def test_a_fraction_passes_through_clamped(self):
+        assert _volume_level(0.4) == 0.4
+        assert _volume_level(1.0) == 1.0   # a valid fraction, and 1%
+        assert _volume_level(100) == 1.0   # 100%
+        assert _volume_level(0) == 0.0
+        assert _volume_level(-3) == 0.0
+
+    def test_a_non_number_is_dropped_not_guessed(self):
+        assert _volume_level("loud") is None
+        assert _volume_level(None) is None
+
+    @pytest.mark.asyncio
+    async def test_an_unreadable_level_never_reaches_ha(self):
+        ha = MagicMock()
+        ha.call_service = AsyncMock(return_value={})
+        step = {"domain": "media_player", "service": "volume_set",
+                "entity_id": "media_player.spk", "volume_level": "loud"}
+        await _run_step(step, ha)
+        assert "volume_level" not in ha.call_service.await_args.kwargs
+
+    @pytest.mark.asyncio
+    async def test_a_percent_from_the_planner_reaches_ha_as_a_fraction(self):
+        ha = MagicMock()
+        ha.call_service = AsyncMock(return_value={})
+        step = {"domain": "media_player", "service": "volume_set",
+                "entity_id": "media_player.spk", "volume_level": 40}
+        await _run_step(step, ha)
+        assert ha.call_service.await_args.kwargs["volume_level"] == 0.4

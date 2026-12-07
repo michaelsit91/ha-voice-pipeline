@@ -380,6 +380,14 @@ def _validate_steps(steps: list[dict], entities: list[dict], areas: list[dict],
                 log.warning("PLAN | dropped step — unknown area_id %r", aid)
                 continue
 
+        # Neither target: HA would answer an empty service call with 400 and the
+        # user hears a total failure. Music steps continue earlier, and the runner
+        # injects their player.
+        if not step.get("entity_id") and not step.get("area_id"):
+            log.warning("PLAN | dropped step — no entity_id or area_id: %s.%s",
+                        step.get("domain"), step.get("service"))
+            continue
+
         cleaned.append(step)
 
     # Consolidate multiple steps with the same (domain, service) and only entity_ids

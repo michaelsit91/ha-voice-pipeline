@@ -78,6 +78,31 @@ class TestResolveMedia:
         assert asyncio.run(_resolve_media("q", None, "track", _ma(), None)) is None
 
 
+class TestMatchFloor:
+    """Measured separation on this catalog: real matches score 73.3-88.9
+    ('blainding lites' -> 'Blinding Lights' = 73.3), nonsense scores 30.8-38.9.
+    Without a floor, 'blorble blurp' played Bohemian Rhapsody and said so."""
+
+    def test_a_nonsense_query_is_a_miss_not_a_song(self):
+        sp = _sp_search([{"uri": "u3", "name": "Bohemian Rhapsody",
+                          "artist": "Queen", "score": 27.8}])
+        ma = _ma([{"uri": "u9", "name": "Whatever MA returned", "artist": "X"}])
+        assert asyncio.run(_resolve_media("blorble blurp", None, "track", ma, sp)) is None
+        # The raw MA search is fuzzy too, so falling through to it would return
+        # a song anyway. A below-floor result must end the chain, not continue it.
+        ma.search.assert_not_called()
+
+    def test_a_real_match_still_plays(self):
+        sp = _sp_search([{"uri": "u1", "name": "Blinding Lights",
+                          "artist": "The Weeknd", "score": 86.7}])
+        best = asyncio.run(_resolve_media("blinding lights", None, "track", _ma(), sp))
+        assert best["name"] == "Blinding Lights"
+
+    def test_a_borderline_match_is_a_miss(self):
+        sp = _sp_search([{"uri": "u2", "name": "Some Song", "artist": "A", "score": 59.9}])
+        assert asyncio.run(_resolve_media("almost", None, "track", _ma(), sp)) is None
+
+
 class TestRunMusicStep:
     def _step(self, **kw):
         return {"query": "blinding lights", "artist": None, "media_type": "track",
