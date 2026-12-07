@@ -113,3 +113,27 @@ async def test_an_exception_still_emits_one_outcome_line(outcomes):
         await run_pipeline("turn off the office light", ha, MagicMock(),
                            jev=_Scripted(**_GATE_TURN_OFF))
     assert _parse(outcomes)["source"] == ""
+
+
+@pytest.mark.asyncio
+async def test_a_hesitation_makes_no_ha_call(outcomes):
+    """The README promises zero network calls for a hesitation. The roster fetch
+    ran before the hesitation check, so two HA round trips happened first."""
+    ha = _ha()
+    ha.call_service = AsyncMock()
+    out = await run_pipeline("um, never mind", ha, MagicMock(),
+                             jev=_Scripted(**_GATE_TURN_OFF))
+    assert out == ""
+    ha.get_entities.assert_not_awaited()
+    ha.get_areas.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_hesitation_still_emits_its_outcome_line(outcomes):
+    """The parked features wait on OUTCOME lines. Skipping the line would skew
+    the data they are meant to read."""
+    await run_pipeline("never mind", _ha(), MagicMock(),
+                       jev=_Scripted(**_GATE_TURN_OFF))
+    got = _parse(outcomes)
+    assert (got["source"], got["intent"]) == ("hesitation", "hesitation")
+    assert got["services"] == []

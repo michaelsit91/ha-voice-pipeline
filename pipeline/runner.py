@@ -123,6 +123,14 @@ async def run_pipeline(
 
 async def _run(transcript: str, ha: HAClient, llm: LLMClient, jev, ma,
                satellite: str | None, spotify_search, outcome: _Outcome) -> str:
+    # Before the roster fetch: a hesitation makes no network call at all, and the
+    # fetch used to run first. The OUTCOME line is still recorded — the parked
+    # features count these lines. router.py keeps its own check for direct callers.
+    if slots.is_hesitation(transcript):
+        outcome.record(Plan(intent="hesitation", source="hesitation"))
+        log.info("IGNORE | hesitation: %r", transcript)
+        return ""
+
     entities, areas = await asyncio.gather(ha.get_entities(), ha.get_areas())
     # `filtered` is the shortlist the entity decision chooses from; the unfiltered
     # roster is needed to resolve a whole-room command, whose members do not all
