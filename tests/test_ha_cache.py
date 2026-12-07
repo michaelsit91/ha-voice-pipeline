@@ -79,3 +79,39 @@ async def test_get_state_is_never_cached():
     await ha.get_state("light.a")
     await ha.get_state("light.a")
     assert len(sent) == 2
+
+
+@pytest.mark.asyncio
+async def test_mirror_pair_collapses_but_same_domain_names_survive():
+    """Zigbee exposes one relay as switch.x and fan.x under one name — that pair
+    collapses to the richer entity. Four media_player entities all named 'TV' are
+    distinct devices; dropping three makes them uncontrollable with no log line."""
+    ha = _client(ttl=10)
+    body = [
+        {"entity_id": "media_player.tv",   "state": "on",
+         "attributes": {"friendly_name": "TV"}},
+        {"entity_id": "media_player.tv_2", "state": "on",
+         "attributes": {"friendly_name": "TV"}},
+        {"entity_id": "media_player.tv_3", "state": "on",
+         "attributes": {"friendly_name": "TV"}},
+        {"entity_id": "switch.office_2_gang_right", "state": "off",
+         "attributes": {"friendly_name": "Office Ceiling Fan"}},
+        {"entity_id": "fan.office_2_gang_right", "state": "off",
+         "attributes": {"friendly_name": "Office Ceiling Fan",
+                        "supported_features": 4}},
+    ]
+
+    class _Resp:
+        def raise_for_status(self): pass
+        def json(self): return body
+
+    class _FakeClient:
+        is_closed = False
+        async def get(self, *a, **k): return _Resp()
+
+    ha._client = _FakeClient()
+    ha._loop = None
+    out = await ha._fetch_entities()
+    ids = {e["entity_id"] for e in out}
+    assert {"media_player.tv", "media_player.tv_2", "media_player.tv_3"} <= ids
+    assert sum(1 for e in out if e["name"] == "Office Ceiling Fan") == 1

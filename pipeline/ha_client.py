@@ -75,13 +75,22 @@ class HAClient(PooledClient):
             if s["entity_id"].split(".")[0] in CONTROLLABLE_DOMAINS
             and s["state"] != "unavailable"
         ]
-        by_name: dict[str, dict] = {}
+        # Zigbee2MQTT exposes one physical relay twice, as switch.x and fan.x
+        # under one friendly name, so a name spanning two domains collapses to
+        # the richer entity. A name inside ONE domain is distinct devices — four
+        # media_player entities are all named "TV" — and dropping them makes them
+        # uncontrollable by voice with no log line.
+        by_name: dict[str, list[dict]] = {}
         for e in raw:
-            existing = by_name.get(e["name"])
-            if existing is None or e["_attr_count"] > existing["_attr_count"]:
-                by_name[e["name"]] = e
+            by_name.setdefault(e["name"], []).append(e)
+        out: list[dict] = []
+        for group in by_name.values():
+            domains = {e["entity_id"].split(".")[0] for e in group}
+            if len(domains) > 1:
+                group = [max(group, key=lambda e: e["_attr_count"])]
+            out.extend(group)
         return [{"entity_id": e["entity_id"], "name": e["name"], "state": e["state"]}
-                for e in by_name.values()]
+                for e in out]
 
     async def _fetch_areas(self) -> list[dict]:
         _TMPL = (
