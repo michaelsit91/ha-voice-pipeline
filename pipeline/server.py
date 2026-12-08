@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pipeline.ha_client import HAClient
 from pipeline.llm_client import LLMClient
 from pipeline.music_assistant_client import MusicAssistantClient
+from pipeline import music_watchdog
 from pipeline.runner import run_pipeline
 from pipeline.spotify_search import SpotifySearch
 from pipeline.decide.logit_client import LogitClient
@@ -96,8 +97,10 @@ async def _lifespan(app: FastAPI):
         log.info("MUSIC | satellite_map: %s", _ma._satellite_map)
     except Exception as e:
         log.warning("MUSIC | discovery failed at startup: %s", e)
+    watchdog = asyncio.create_task(music_watchdog.watchdog(_ma, _ha))
     yield
     # Graceful shutdown: close pooled HTTP clients
+    watchdog.cancel()
     await _ha.close()
     await _llm.close()
     await _ma.close()
@@ -175,6 +178,7 @@ async def status():
         "model":                os.getenv("MODEL", "default"),
         "satellite_map":          _ma._satellite_map,
         "spotify_search_enabled": bool(_ma._config_entry_id),
+        "music_search_healthy":   music_watchdog.health["healthy"],
         "vram_manager_url":       _VRAM_MANAGER_URL or None,
     }
 
